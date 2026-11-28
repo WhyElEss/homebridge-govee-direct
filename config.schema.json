@@ -5,7 +5,9 @@
   "strictValidation": false,
   "schema": {
     "type": "object",
-    "required": ["name"],
+    "required": [
+      "name"
+    ],
     "additionalProperties": false,
     "properties": {
       "name": {
@@ -17,7 +19,129 @@
         "title": "Govee API key",
         "type": "string",
         "description": "Applied for in the Govee Home app under Settings, Apply for API Key. Generating a new key disables every older key on the account at once."
+      },
+      "optimisticCacheMs": {
+        "title": "Echo Window (ms)",
+        "type": "integer",
+        "default": 10000,
+        "description": "For this long after a command, a report on that property is believed only if it agrees with the command."
+      },
+      "pollIntervalMs": {
+        "title": "State Read Interval (ms)",
+        "type": "integer",
+        "default": 900000,
+        "description": "How often each device's state is read from Govee."
+      },
+      "autoDiscover": {
+        "title": "Auto-Discover Devices",
+        "type": "boolean",
+        "default": false,
+        "description": "Expose every light and humidifier on the Govee account, not only the ones listed below."
+      },
+      "devices": {
+        "title": "Devices",
+        "type": "array",
+        "description": "Required when Auto-Discover Devices is off. When it is on, devices found on the Govee account are added here as they are found.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string",
+              "required": true,
+              "default": "Govee Light"
+            },
+            "deviceId": {
+              "title": "Device ID",
+              "type": "string",
+              "required": true,
+              "description": "Govee device id, with or without colons, e.g. AA:BB:CC:DD:EE:FF:00:03 or AABBCCDDEEFF0003"
+            },
+            "enabled": {
+              "title": "Enabled",
+              "type": "boolean",
+              "default": true,
+              "description": "Untick to keep this device out of HomeKit without deleting it from the list (auto-discovery won't re-add it)."
+            },
+            "minMireds": {
+              "title": "Min Color Temperature (mireds)",
+              "type": "integer",
+              "default": 111
+            },
+            "maxMireds": {
+              "title": "Max Color Temperature (mireds)",
+              "type": "integer",
+              "default": 500
+            },
+            "adaptiveLighting": {
+              "title": "Enable Adaptive Lighting",
+              "type": "boolean",
+              "default": true
+            },
+            "enableEffects": {
+              "title": "Expose Scene Effects (as a TV-style accessory)",
+              "type": "boolean",
+              "default": true
+            },
+            "colorSaturationThreshold": {
+              "title": "Color/White Split Threshold (0-1)",
+              "type": "number",
+              "default": 0.75,
+              "description": "Below this saturation, a color picked in Home is sent to the device as a color-temperature command instead of RGB."
+            },
+            "turnOffOnStartup": {
+              "title": "Turn Off On Homebridge Startup",
+              "type": "boolean",
+              "default": false
+            },
+            "turnOffOnStartupDelayMs": {
+              "title": "Startup Off Delay (ms)",
+              "type": "integer",
+              "default": 10000
+            },
+            "enableAlert": {
+              "title": "Expose Alert Switch",
+              "type": "boolean",
+              "default": false,
+              "description": "Adds a \"<name> Alert\" switch: turning it on snapshots the light's current state (including an active effect) and forces the alert color below; turning it off restores exactly what was snapshotted. For automations like \"flash red while the front door is open\" without a multi-step automation - see README."
+            },
+            "alertHue": {
+              "title": "Alert Hue (0-360)",
+              "type": "integer",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 360
+            },
+            "alertSaturation": {
+              "title": "Alert Saturation (0-100)",
+              "type": "integer",
+              "default": 100,
+              "minimum": 0,
+              "maximum": 100
+            },
+            "alertBrightness": {
+              "title": "Alert Brightness (0-100)",
+              "type": "integer",
+              "default": 100,
+              "minimum": 0,
+              "maximum": 100
+            },
+            "visibleEffects": {
+              "title": "Visible Effects",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Which of this device's effects appear on its Effects accessory. Managed on the plugin's own settings page; empty means all of them (capped at 97).",
+              "condition": {
+                "functionBody": "return false;"
+              }
+            }
+          }
+        }
       }
     }
-  }
+  },
+  "headerDisplay": "Controls Govee lights and humidifiers through Govee's official [Developer Platform API](https://developer.govee.com/). Each light becomes a Lightbulb accessory plus an optional Television-style accessory for picking that device's scene and music effects; a humidifier becomes one accessory with its power, mist level and night light.",
+  "customUi": true
 }

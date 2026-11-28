@@ -1,0 +1,436 @@
+import type { Logging } from 'homebridge';
+
+import type { LocalBus } from './bus.js';
+import { buildControl, findCapability, isOnline, stateValues } from './govee/capabilities.js';
+import type { GoveeClient } from './govee/client.js';
+import type { Capability, CapabilityState, DeviceRef, EnumOption, GoveeDevice } from './govee/types.js';
+
+/**
+ * Answers the HomeKit layer's bus conversation (src/bus.ts) through Govee's documented
+ * Platform API (docs/ADR.md, ADR-8). Where the API leaves a choice open, this does what the
+ * govee2mqtt bridge did, because the HomeKit layer and its echo handling were measured and
+ * tuned against govee2mqtt (wez/govee2mqtt 6f5a844, cited per rule below):
+ *
+ * - A light command is carried out one capability at a time, in govee2mqtt's order
+ *   (src/service/hass.rs, mqtt_light_command): OFF -> powerSwitch 0; otherwise brightness,
+ *   then an effect (which ends the command), then colour, then colour temperature, and
+ *   powerSwitch 1 only when none of those was given.
+ * - A colour or colour temperature command forgets the active scene; a scene command sets
+ *   it (src/service/state.rs, set_active_scene).
+ * - The device is polled 5 s after a command (state.rs: "the status returned by the platform
+ *   API isn't guaranteed to be coherent with the command we just issued right away") and
+ *   every `pollIntervalMs` (govee2mqtt: POLL_INTERVAL 900 s), and every successful poll is
+ *   reported (state.rs poll_platform_api -> notify_of_state_change).
+ * - A light report is `{"state":"ON","color_mode":"color_temp","brightness","color_temp",
+ *   "effect"}` when colorTemperatureK is non-zero, else the `rgb` form with `color`; OFF is
+ *   `{"state":"OFF"}` (src/hass_mqtt/light.rs notify_state).
+ *
+ * One deliberate difference, from Govee's documentation: while `online` is false the state is
+ * "historical data and has no reference significance", so no state report is sent then.
+ */
+
+export const POST_CONTROL_POLL_MS = 5_000;
+
+const MUSIC_PREFIX = 'Music: ';
+
+export interface BridgeOptions {
+  pollIntervalMs: number;
+  postControlPollMs?: number;
+}
+
+interface LightCommand {
+  state?: string;
+  brightness?: number;
+  color_temp?: number;
+  color?: { r: number; g: number; b: number };
+  effect?: string;
+}
+
+/** 1 000 000 / x, as govee2mqtt's mired_to_kelvin and kelvin_to_mired (hass.rs), 0 for 0. */
+export function reciprocalMega(x: number): number {
+  return x === 0 ? 0 : Math.floor(1_000_000 / x);
+}
+
+function clampToRange(capability: Capability, value: number): number {
+  const params = capability.parameters;
+  if (params && params.dataType === 'INTEGER' && 'range' in params) {
+    return Math.min(params.range.max, Math.max(params.range.min, Math.round(value)));
+  }
+  return Math.round(value);
+}
+
+/** Scene capabilities with ENUM options: the device's own list plus /device/scenes and /device/diy-scenes. */
+function sceneCapabilities(caps: readonly Capability[]): Capability[] {
+  return caps.filter((c) => (c.type === 'devices.capabilities.dynamic_scene' || c.type === 'devices.capabilities.mode')
+    && c.parameters?.dataType === 'ENUM' && 'options' in c.parameters && c.parameters.options.length > 0);
+}
+
+function musicOptions(device: GoveeDevice): EnumOption[] {
+  const music = findCapability(device.capabilities, 'musicMode');
+  const params = music?.parameters;
+  if (!params || params.dataType !== 'STRUCT' || !('fields' in params)) {
+    return [];
+  }
+  return params.fields.find((f) => f.fieldName === 'musicMode')?.options ?? [];
+}
+
+/**
+ * Effect names as govee2mqtt listed them (platform_api.rs list_scene_names): every scene option,
+ * then "Music: <mode>" for each musicMode option, sorted by lower-case name with exact
+ * duplicates dropped (state.rs sort_and_dedup_scenes).
+ */
+export function effectNames(device: GoveeDevice, sceneCaps: readonly Capability[]): string[] {
+  const names: string[] = [];
+  for (const cap of sceneCapabilities(sceneCaps)) {
+    for (const option of (cap.parameters as { options: EnumOption[] }).options) {
+      if (typeof option.name === 'string' && option.name.length > 0) {
+        names.push(option.name);
+      }
+    }
+  }
+  for (const option of musicOptions(device)) {
+    if (typeof option.name === 'string') {
+      names.push(`${MUSIC_PREFIX}${option.name}`);
+    }
+  }
+  names.sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0));
+  return names.filter((n, i) => i === 0 || n !== names[i - 1]);
+}
+
+/** Shared by lights and humidifiers: serial commands, polling, reporting. */
+abstract class DeviceLink {
+  protected online: boolean | undefined;
+  private queue: Promise<void> = Promise.resolve();
+  private postControlTimer?: NodeJS.Timeout;
+  private pollTimer?: NodeJS.Timeout;
+
+  constructor(
+    protected readonly api: GoveeClient,
+    protected readonly bus: LocalBus,
+    protected device: GoveeDevice,
+    protected readonly id: string,
+    protected readonly name: string,
+    protected readonly log: Logging,
+    protected readonly options: BridgeOptions,
+  ) {}
+
+  protected get ref(): DeviceRef {
+    return { sku: this.device.sku, device: this.device.device };
+  }
+
+  updateDevice(device: GoveeDevice): void {
+    this.device = device;
+  }
+
+  start(initialDelayMs: number): void {
+    this.pollTimer = setTimeout(() => {
+      this.poll();
+      this.pollTimer = setInterval(() => this.poll(), this.options.pollIntervalMs);
+    }, initialDelayMs);
+  }
+
+  stop(): void {
+    clearTimeout(this.pollTimer);
+    clearInterval(this.pollTimer);
+    clearTimeout(this.postControlTimer);
+  }
+
+  /** Runs `work` after everything queued before it; failures are logged, never thrown. */
+  protected enqueue(what: string, work: () => Promise<void>): void {
+    this.queue = this.queue.then(work).catch((err) => {
+      this.log.warn(`[${this.name}] ${what} failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }
+
+  protected async control(instance: string, value: unknown): Promise<void> {
+    const capability = findCapability(this.device.capabilities, instance);
+    if (!capability) {
+      throw new Error(`${this.device.sku} lists no ${instance} capability`);
+    }
+    await this.api.control(this.ref, buildControl(capability, value));
+    this.log.debug(`[${this.name}] sent ${instance} = ${JSON.stringify(value)}`);
+  }
+
+  protected schedulePostControlPoll(): void {
+    clearTimeout(this.postControlTimer);
+    this.postControlTimer = setTimeout(() => this.poll(), this.options.postControlPollMs ?? POST_CONTROL_POLL_MS);
+  }
+
+  poll(): void {
+    this.enqueue('state poll', async () => {
+      const states = await this.api.getState(this.ref);
+      this.online = isOnline(states);
+      this.report(states);
+    });
+  }
+
+  protected abstract report(states: CapabilityState[]): void;
+}
+
+export class LightLink extends DeviceLink {
+  private activeScene: string | null = null;
+  private sceneCaps: Capability[] = [];
+
+  constructor(
+    api: GoveeClient, bus: LocalBus, device: GoveeDevice, id: string, name: string, log: Logging, options: BridgeOptions,
+    private readonly topics: { state: string; command: string; requestState: string; discovery: string },
+  ) {
+    super(api, bus, device, id, name, log, options);
+  }
+
+  onPublish(topic: string, payload: string): boolean {
+    if (topic === this.topics.command) {
+      let command: LightCommand;
+      try {
+        command = JSON.parse(payload);
+      } catch {
+        this.log.warn(`[${this.name}] ignoring an unparseable light command: ${payload}`);
+        return true;
+      }
+      this.enqueue('light command', () => this.execute(command));
+      return true;
+    }
+    if (topic === this.topics.requestState) {
+      this.poll();
+      return true;
+    }
+    return false;
+  }
+
+  /** Reads the scene lists and announces the effect names; scenes are optional per device. */
+  refreshEffects(): void {
+    this.enqueue('effect list', async () => {
+      const caps = [...this.device.capabilities];
+      for (const read of [() => this.api.getScenes(this.ref), () => this.api.getDiyScenes(this.ref)]) {
+        try {
+          caps.push(...await read());
+        } catch (err) {
+          this.log.debug(`[${this.name}] scene list: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      this.sceneCaps = caps;
+      this.bus.report(this.topics.discovery, JSON.stringify({ effect_list: effectNames(this.device, caps), device: { model: this.device.sku } }));
+    });
+  }
+
+  private async execute(command: LightCommand): Promise<void> {
+    try {
+      if (command.state === 'OFF') {
+        await this.control('powerSwitch', 0);
+        return;
+      }
+      let powerOn = true;
+      if (typeof command.brightness === 'number') {
+        await this.control('brightness', clampToRange(this.capability('brightness'), command.brightness));
+        powerOn = false;
+      }
+      if (typeof command.effect === 'string') {
+        await this.setScene(command.effect);
+        return;
+      }
+      if (command.color) {
+        const { r, g, b } = command.color;
+        await this.control('colorRgb', ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff));
+        this.activeScene = null;
+        powerOn = false;
+      }
+      if (typeof command.color_temp === 'number') {
+        await this.control('colorTemperatureK', clampToRange(this.capability('colorTemperatureK'), reciprocalMega(command.color_temp)));
+        this.activeScene = null;
+        powerOn = false;
+      }
+      if (powerOn) {
+        await this.control('powerSwitch', 1);
+      }
+    } finally {
+      this.schedulePostControlPoll();
+    }
+  }
+
+  private capability(instance: string): Capability {
+    const capability = findCapability(this.device.capabilities, instance);
+    if (!capability) {
+      throw new Error(`${this.device.sku} lists no ${instance} capability`);
+    }
+    return capability;
+  }
+
+  /** By name, case-insensitively, as govee2mqtt's set_scene_by_name. */
+  private async setScene(name: string): Promise<void> {
+    if (name.startsWith(MUSIC_PREFIX)) {
+      const mode = name.slice(MUSIC_PREFIX.length);
+      const option = musicOptions(this.device).find((o) => o.name === mode);
+      if (option) {
+        // sensitivity 100 and autoColor on, the values govee2mqtt always sent.
+        await this.control('musicMode', { musicMode: option.value, sensitivity: 100, autoColor: 1 });
+        this.activeScene = name;
+        return;
+      }
+    }
+    for (const cap of sceneCapabilities(this.sceneCaps)) {
+      const option = (cap.parameters as { options: EnumOption[] }).options
+        .find((o) => typeof o.name === 'string' && o.name.toLowerCase() === name.toLowerCase());
+      if (option) {
+        await this.api.control(this.ref, buildControl(cap, option.value));
+        this.log.debug(`[${this.name}] sent ${cap.instance} = ${name}`);
+        this.activeScene = name;
+        return;
+      }
+    }
+    throw new Error(`effect "${name}" is not available for this device`);
+  }
+
+  protected report(states: CapabilityState[]): void {
+    if (this.online === false) {
+      this.log.debug(`[${this.name}] Govee reports the device offline; its state is historical and is not used`);
+      return;
+    }
+    const v = stateValues(states);
+    const num = (instance: string) => (typeof v.get(instance) === 'number' ? v.get(instance) as number : 0);
+    let message: Record<string, unknown>;
+    if (num('powerSwitch') === 0) {
+      message = { state: 'OFF' };
+    } else if (num('colorTemperatureK') !== 0) {
+      message = { state: 'ON', color_mode: 'color_temp', brightness: num('brightness'),
+        color_temp: reciprocalMega(num('colorTemperatureK')), effect: this.activeScene };
+    } else {
+      const rgb = num('colorRgb');
+      message = { state: 'ON', color_mode: 'rgb', color: { r: (rgb >> 16) & 0xff, g: (rgb >> 8) & 0xff, b: rgb & 0xff },
+        brightness: num('brightness'), effect: this.activeScene };
+    }
+    this.bus.report(this.topics.state, JSON.stringify(message));
+  }
+}
+
+/** Channel names GoveeHumidifier uses (src/humidifier.ts). */
+export function humidifierTopics(id: string) {
+  return {
+    powerState: `gv2mqtt/humidifier/${id}/state`,
+    powerCommand: `gv2mqtt/switch/${id}/command/powerSwitch`,
+    levelState: `gv2mqtt/number/${id}/state/manual`,
+    levelCommand: `gv2mqtt/number/${id}/command/manual/1`,
+    lightToggleState: `gv2mqtt/switch/${id}/nightlightToggle/state`,
+    lightToggleCommand: `gv2mqtt/switch/${id}/command/nightlightToggle`,
+    lightState: `gv2mqtt/light/${id}/state`,
+    lightCommand: `gv2mqtt/light/${id}/command`,
+    status: `gv2mqtt/sensor/sensor-${id}-gv2mqtt-status/attributes`,
+    requestState: `gv2mqtt/${id}/request-platform-data`,
+  };
+}
+
+/** Manual is workMode 1 on the H7140 (its capability list); the HomeKit layer sends only that mode. */
+const MANUAL_WORK_MODE = 1;
+
+export class HumidifierLink extends DeviceLink {
+  private readonly topics: ReturnType<typeof humidifierTopics>;
+
+  constructor(api: GoveeClient, bus: LocalBus, device: GoveeDevice, id: string, name: string, log: Logging, options: BridgeOptions) {
+    super(api, bus, device, id, name, log, options);
+    this.topics = humidifierTopics(id);
+  }
+
+  onPublish(topic: string, payload: string): boolean {
+    const t = this.topics;
+    const onOff = (text: string) => (text.trim().toUpperCase() === 'ON' ? 1 : 0);
+    if (topic === t.powerCommand) {
+      this.command('power', () => this.control('powerSwitch', onOff(payload)));
+    } else if (topic === t.levelCommand) {
+      this.command('mist level', () => this.control('workMode', { workMode: MANUAL_WORK_MODE, modeValue: Number(payload.trim()) }));
+    } else if (topic === t.lightToggleCommand) {
+      this.command('night light', () => this.control('nightlightToggle', onOff(payload)));
+    } else if (topic === t.lightCommand) {
+      this.command('night light colour', () => this.lightCommand(payload));
+    } else if (topic === t.requestState) {
+      this.poll();
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  private command(what: string, work: () => Promise<void>): void {
+    this.enqueue(what, async () => {
+      try {
+        await work();
+      } finally {
+        this.schedulePostControlPoll();
+      }
+    });
+  }
+
+  private async lightCommand(payload: string): Promise<void> {
+    const command = JSON.parse(payload) as LightCommand;
+    if (typeof command.brightness === 'number') {
+      const cap = findCapability(this.device.capabilities, 'brightness');
+      await this.control('brightness', cap ? clampToRange(cap, command.brightness) : Math.round(command.brightness));
+    }
+    if (command.color) {
+      const { r, g, b } = command.color;
+      await this.control('colorRgb', ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff));
+    }
+  }
+
+  protected report(states: CapabilityState[]): void {
+    const t = this.topics;
+    this.bus.report(t.status, JSON.stringify({ overall: { online: this.online ?? null } }));
+    if (this.online === false) {
+      return;
+    }
+    const v = stateValues(states);
+    const power = v.get('powerSwitch');
+    if (typeof power === 'number') {
+      this.bus.report(t.powerState, power !== 0 ? 'ON' : 'OFF');
+    }
+    const work = v.get('workMode') as { workMode?: unknown; modeValue?: unknown } | undefined;
+    if (work && work.workMode === MANUAL_WORK_MODE && typeof work.modeValue === 'number') {
+      this.bus.report(t.levelState, String(work.modeValue));
+    }
+    const toggle = v.get('nightlightToggle');
+    if (typeof toggle === 'number') {
+      this.bus.report(t.lightToggleState, toggle !== 0 ? 'ON' : 'OFF');
+      const rgb = typeof v.get('colorRgb') === 'number' ? v.get('colorRgb') as number : 0;
+      const brightness = typeof v.get('brightness') === 'number' ? v.get('brightness') as number : 0;
+      this.bus.report(t.lightState, JSON.stringify(toggle === 0 ? { state: 'OFF' } : {
+        state: 'ON', color_mode: 'rgb', color: { r: (rgb >> 16) & 0xff, g: (rgb >> 8) & 0xff, b: rgb & 0xff }, brightness, effect: null,
+      }));
+    }
+  }
+}
+
+/** Routes every bus publish to the link that owns its channel. */
+export class DirectBridge {
+  private readonly links: (LightLink | HumidifierLink)[] = [];
+
+  constructor(
+    private readonly api: GoveeClient,
+    private readonly bus: LocalBus,
+    private readonly log: Logging,
+    private readonly options: BridgeOptions,
+  ) {
+    bus.handle((topic, payload) => {
+      if (!this.links.some((link) => link.onPublish(topic, payload))) {
+        this.log.debug(`bridge: no device handles ${topic}`);
+      }
+    });
+  }
+
+  addLight(device: GoveeDevice, id: string, name: string,
+    topics: { state: string; command: string; requestState: string; discovery: string }): LightLink {
+    const link = new LightLink(this.api, this.bus, device, id, name, this.log, this.options, topics);
+    this.links.push(link);
+    return link;
+  }
+
+  addHumidifier(device: GoveeDevice, id: string, name: string): HumidifierLink {
+    const link = new HumidifierLink(this.api, this.bus, device, id, name, this.log, this.options);
+    this.links.push(link);
+    return link;
+  }
+
+  stop(): void {
+    for (const link of this.links) {
+      link.stop();
+    }
+  }
+}
+

@@ -1,0 +1,497 @@
+<style>
+  .gv-card { border: 1px solid rgba(128,128,128,.35); border-radius: .5rem; margin-bottom: .8rem; }
+  .gv-card > summary {
+    display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap;
+    cursor: pointer; padding: .6rem .85rem;
+  }
+  .gv-card[open] > summary { border-bottom: 1px solid rgba(128,128,128,.25); }
+  .gv-title { font-weight: 600; }
+  .gv-sub { font-size: .82rem; opacity: .7; }
+  .gv-badge { margin-left: auto; font-size: .8rem; opacity: .8; font-variant-numeric: tabular-nums; }
+  .gv-badge + .gv-badge { margin-left: .6rem; }
+  .gv-badge.gv-warn { color: #d9534f; opacity: 1; font-weight: 600; }
+  .gv-badge.gv-off { color: #d9534f; opacity: .9; }
+  .gv-body { padding: .7rem .85rem .85rem; }
+  .gv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .5rem .9rem; }
+  .gv-f { display: flex; flex-direction: column; gap: .15rem; }
+  .gv-f > label { font-size: .82rem; opacity: .85; }
+  .gv-f input[type=text], .gv-f input[type=number], .gv-f input[type=password] {
+    width: 100%; padding: .25rem .45rem; font-size: .87rem;
+    border: 1px solid rgba(128,128,128,.45); border-radius: .25rem;
+    background: transparent; color: inherit;
+  }
+  .gv-f .gv-hint { font-size: .75rem; opacity: .6; }
+  .gv-check { display: flex; align-items: center; gap: .45rem; font-size: .87rem; padding: .3rem 0; }
+  .gv-check input { margin: 0; flex: none; }
+  .gv-section { margin-top: .9rem; }
+  .gv-section > h6 {
+    font-size: .78rem; text-transform: uppercase; letter-spacing: .04em;
+    opacity: .6; margin: 0 0 .4rem; font-weight: 600;
+  }
+  .gv-actions { display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: .5rem; }
+  .gv-actions button { font-size: .78rem; padding: .12rem .55rem; }
+  .gv-dropped { font-size: .82rem; color: #d9534f; margin: 0 0 .5rem; }
+  .gv-effects { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: .05rem .75rem; }
+  .gv-effects .gv-check.gv-disabled { opacity: .45; }
+  .gv-danger { margin-top: .9rem; }
+  .gv-note { font-size: .82rem; opacity: .75; }
+  .gv-empty { padding: .85rem; font-size: .88rem; }
+</style>
+
+<div id="gv-root">
+  <p class="gv-note" id="gv-lead"></p>
+  <div id="gv-platform"></div>
+  <h6 style="font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;opacity:.6;margin:.9rem 0 .4rem;font-weight:600">Devices</h6>
+  <div id="gv-devices"></div>
+  <div class="gv-empty" id="gv-nodevices" style="display:none">
+    No devices configured yet. Turn on <strong>Auto-discover devices</strong> above and restart Homebridge,
+    or add one by hand.
+  </div>
+  <button type="button" class="btn btn-elegant btn-sm" id="gv-add">Add a device by hand</button>
+</div>
+
+<script>
+  (() => {
+    // Mirrors MAX_SELECTABLE_EFFECTS in src/effects-accessory.ts: HomeKit caps
+    // an accessory at 100 services, two go to the accessory information and
+    // the television itself, and one input is always "Normal Light".
+    const MAX_SELECTABLE = 97;
+
+    // Mirrors compactDeviceId in src/config.ts: the plugin keys its accessories by the id
+    // without separators, while a config entry may use Govee's colon form.
+    const compactId = (id) => String(id || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+
+    // The whole page is hand-built rather than schema-driven. createForm()
+    // renders only one form at a time and chooses its own place on the page,
+    // and showSchemaForm() can only show the generated form whole - neither
+    // can put a device's effect list inside that device's own card, which is the
+    // point of this page.
+    const PLATFORM_FIELDS = [
+      { key: 'name', label: 'Platform name', type: 'text', placeholder: 'Govee Direct' },
+      { key: 'apiKey', label: 'Govee API key', type: 'password',
+        hint: 'Applied for in the Govee Home app under Settings, Apply for API Key. A new key disables every older one at once' },
+      { key: 'optimisticCacheMs', label: 'Echo window (ms)', type: 'number', placeholder: '10000',
+        hint: 'How long a property we just commanded ignores the device’s reports' },
+      { key: 'pollIntervalMs', label: 'State read interval (ms)', type: 'number', placeholder: '900000',
+        hint: 'How often each device’s state is read from Govee' },
+      { key: 'autoDiscover', label: 'Auto-discover devices', type: 'boolean', fallback: false },
+    ];
+
+    const DEVICE_FIELDS = {
+      basics: [
+        { key: 'name', label: 'Name', type: 'text' },
+        { key: 'deviceId', label: 'Govee device ID', type: 'text' },
+        { key: 'enabled', label: 'Expose this device to HomeKit', type: 'boolean', fallback: true },
+        { key: 'adaptiveLighting', label: 'Adaptive Lighting', type: 'boolean', fallback: true },
+        { key: 'enableEffects', label: 'Effects accessory', type: 'boolean', fallback: true },
+      ],
+      colour: [
+        { key: 'minMireds', label: 'Coolest (mireds)', type: 'number', placeholder: '111' },
+        { key: 'maxMireds', label: 'Warmest (mireds)', type: 'number', placeholder: '500' },
+        { key: 'colorSaturationThreshold', label: 'White threshold', type: 'number', step: '0.01', placeholder: '0.75',
+          hint: 'Below this saturation the colour wheel sends a white instead' },
+      ],
+      alert: [
+        { key: 'enableAlert', label: 'Alert switch', type: 'boolean', fallback: false },
+        { key: 'alertHue', label: 'Alert hue', type: 'number', placeholder: '0' },
+        { key: 'alertSaturation', label: 'Alert saturation', type: 'number', placeholder: '100' },
+        { key: 'alertBrightness', label: 'Alert brightness', type: 'number', placeholder: '100' },
+      ],
+      startup: [
+        { key: 'turnOffOnStartup', label: 'Force off shortly after Homebridge starts', type: 'boolean', fallback: false },
+        { key: 'turnOffOnStartupDelayMs', label: 'Delay before that (ms)', type: 'number', placeholder: '10000' },
+      ],
+    };
+
+    let config;
+    let platform;
+    let catalogs = new Map();
+    // deviceId -> kinds of accessory it has in HomeKit right now; null when
+    // the running plugin predates this and the page can't tell.
+    let exposed = null;
+
+    /**
+     * Stages the whole config in memory. Nothing is written to config.json
+     * here - the page's own Save button does that - and the objects are
+     * mutated in place rather than rebuilt, so any key this page does not
+     * render survives untouched.
+     */
+    const stage = () => homebridge.updatePluginConfig(config);
+
+    function field(target, desc) {
+      const wrap = document.createElement('div');
+      if (desc.type === 'boolean') {
+        wrap.className = 'gv-check';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = target[desc.key] === undefined ? !!desc.fallback : !!target[desc.key];
+        const label = document.createElement('label');
+        label.textContent = desc.label;
+        label.style.margin = '0';
+        wrap.append(box, label);
+        const apply = () => {
+          // Anything equal to the plugin's own default is left out of the
+          // file, so config.json stays readable and defaults keep tracking
+          // the plugin rather than being frozen at install time.
+          if (box.checked === !!desc.fallback) {
+            delete target[desc.key];
+          } else {
+            target[desc.key] = box.checked;
+          }
+          stage();
+          if (desc.onChange) {
+            desc.onChange(box.checked);
+          }
+        };
+        box.addEventListener('change', apply);
+        label.addEventListener('click', () => { box.checked = !box.checked; apply(); });
+        return wrap;
+      }
+
+      wrap.className = 'gv-f';
+      const label = document.createElement('label');
+      label.textContent = desc.label;
+      const input = document.createElement('input');
+      input.type = desc.type === 'number' ? 'number' : desc.type;
+      if (desc.step) {
+        input.step = desc.step;
+      }
+      if (desc.placeholder) {
+        input.placeholder = desc.placeholder;
+      }
+      const current = target[desc.key];
+      input.value = current === undefined || current === null ? '' : String(current);
+      wrap.append(label, input);
+      if (desc.hint) {
+        const hint = document.createElement('span');
+        hint.className = 'gv-hint';
+        hint.textContent = desc.hint;
+        wrap.append(hint);
+      }
+      input.addEventListener('input', () => {
+        const raw = input.value.trim();
+        if (raw === '') {
+          delete target[desc.key];
+        } else if (desc.type === 'number') {
+          const n = Number(raw);
+          if (Number.isNaN(n)) {
+            return;
+          }
+          target[desc.key] = n;
+        } else {
+          target[desc.key] = raw;
+        }
+        stage();
+        if (desc.onChange) {
+          desc.onChange(target[desc.key]);
+        }
+      });
+      return wrap;
+    }
+
+    function group(title, target, descs) {
+      const section = document.createElement('div');
+      section.className = 'gv-section';
+      const heading = document.createElement('h6');
+      heading.textContent = title;
+      const grid = document.createElement('div');
+      grid.className = 'gv-grid';
+      for (const desc of descs) {
+        grid.append(field(target, desc));
+      }
+      section.append(heading, grid);
+      return section;
+    }
+
+    function effectsBlock(device) {
+      const effects = catalogs.get(compactId(device.deviceId));
+      const section = document.createElement('div');
+      section.className = 'gv-section';
+      const heading = document.createElement('h6');
+      heading.textContent = 'Effects shown in HomeKit';
+      section.append(heading);
+
+      if (!Array.isArray(effects) || effects.length === 0) {
+        const note = document.createElement('p');
+        note.className = 'gv-note';
+        note.style.margin = '0';
+        note.textContent =
+          'No effect list cached for this device yet. The plugin reads it from Govee when '
+          + 'Homebridge starts; reopen this page in a minute.';
+        section.append(note);
+        return { section, refresh: () => {} };
+      }
+
+      const overflows = effects.length > MAX_SELECTABLE;
+      // What is actually in HomeKit. With no selection the plugin takes the
+      // list in order and truncates, so on a device with more effects than fit
+      // the default is NOT "all of them" - the tail is silently dropped, and
+      // showing it as selected would claim a state the accessory cannot be in.
+      let explicit = Array.isArray(device.visibleEffects);
+      const selected = new Set(
+        explicit
+          ? device.visibleEffects.filter((n) => effects.includes(n))
+          : effects.slice(0, MAX_SELECTABLE),
+      );
+
+      const actions = document.createElement('div');
+      actions.className = 'gv-actions';
+      actions.innerHTML =
+        '<button type="button" class="btn btn-elegant btn-sm" data-act="all">Select all</button>' +
+        '<button type="button" class="btn btn-elegant btn-sm" data-act="none">Deselect all</button>' +
+        '<button type="button" class="btn btn-elegant btn-sm" data-act="default">Reset to default</button>';
+      const dropped = document.createElement('p');
+      dropped.className = 'gv-dropped';
+      dropped.style.display = 'none';
+      const list = document.createElement('div');
+      list.className = 'gv-effects';
+      section.append(actions, dropped, list);
+
+      const boxes = new Map();
+      const badge = document.createElement('span');
+
+      const refresh = () => {
+        const n = selected.size;
+        const atCap = n >= MAX_SELECTABLE;
+        badge.textContent = explicit
+          ? n + ' of ' + effects.length + ' chosen'
+          : n + ' of ' + effects.length + ' — default';
+        badge.className = 'gv-badge' + (atCap || (!explicit && overflows) ? ' gv-warn' : '');
+        const missing = !explicit && overflows ? effects.length - MAX_SELECTABLE : 0;
+        dropped.style.display = missing ? '' : 'none';
+        dropped.textContent = missing
+          ? missing + ' effect(s) at the end of the list do not fit and are not in HomeKit. '
+            + 'Tick the ones you want instead.'
+          : '';
+        for (const [name, box] of boxes) {
+          const blocked = atCap && !selected.has(name);
+          box.disabled = blocked;
+          box.parentElement.classList.toggle('gv-disabled', blocked);
+        }
+      };
+
+      const commit = () => {
+        if (explicit) {
+          // An empty array is meaningful and is written as such: it means
+          // "none of them", which is why Deselect all survives a save.
+          device.visibleEffects = effects.filter((e) => selected.has(e));
+        } else {
+          delete device.visibleEffects;
+        }
+        refresh();
+        stage();
+      };
+
+      for (const name of effects) {
+        const row = document.createElement('label');
+        row.className = 'gv-check';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = selected.has(name);
+        const text = document.createElement('span');
+        text.textContent = name;
+        row.append(box, text);
+        list.append(row);
+        boxes.set(name, box);
+        box.addEventListener('change', () => {
+          if (box.checked) {
+            selected.add(name);
+          } else {
+            selected.delete(name);
+          }
+          explicit = true; // any tick is a deliberate choice
+          commit();
+        });
+      }
+
+      const setAll = (names) => {
+        selected.clear();
+        for (const name of names) {
+          selected.add(name);
+        }
+        for (const [name, box] of boxes) {
+          box.checked = selected.has(name);
+        }
+      };
+
+      actions.querySelector('[data-act="all"]').addEventListener('click', () => {
+        explicit = true;
+        setAll(effects.slice(0, MAX_SELECTABLE));
+        commit();
+      });
+      actions.querySelector('[data-act="none"]').addEventListener('click', () => {
+        explicit = true;
+        setAll([]);
+        commit();
+      });
+      actions.querySelector('[data-act="default"]').addEventListener('click', () => {
+        explicit = false;
+        setAll(effects.slice(0, MAX_SELECTABLE));
+        commit();
+      });
+
+      refresh();
+      return { section, badge, refresh };
+    }
+
+    function deviceCard(device) {
+      const card = document.createElement('details');
+      card.className = 'gv-card';
+      const summary = document.createElement('summary');
+      const title = document.createElement('span');
+      title.className = 'gv-title';
+      const sub = document.createElement('span');
+      sub.className = 'gv-sub';
+      summary.append(title, sub);
+      card.append(summary);
+
+      const body = document.createElement('div');
+      body.className = 'gv-body';
+      card.append(body);
+
+      // A device whose accessories were taken out because it left the Govee
+      // account (missing from two device lists in a row). Its entry is kept so
+      // its settings survive if it comes back; Remove clears it for good.
+      const absent = document.createElement('span');
+      absent.className = 'gv-badge gv-off';
+      absent.textContent = 'not in HomeKit';
+      const retitle = () => {
+        title.textContent = device.name || '(unnamed device)';
+        sub.textContent = device.deviceId || 'no device ID';
+        summary.classList.toggle('gv-off', device.enabled === false);
+        absent.style.display = exposed && device.enabled !== false && !exposed[compactId(device.deviceId)] ? '' : 'none';
+      };
+      summary.append(absent);
+
+      // A humidifier's night light is part of its own accessory, with none of
+      // a lamp's colour-temperature, effects or alert settings.
+      const humidifier = !!exposed && (exposed[compactId(device.deviceId)] || []).includes('humidifier');
+      const basics = DEVICE_FIELDS.basics
+        .filter((d) => !humidifier || ['name', 'deviceId', 'enabled'].includes(d.key))
+        .map((d) => (d.key === 'name' || d.key === 'deviceId' ? { ...d, onChange: retitle } : d));
+      body.append(group('Basics', device, basics));
+      if (!humidifier) {
+        body.append(group('Colour', device, DEVICE_FIELDS.colour));
+        body.append(group('Alert switch', device, DEVICE_FIELDS.alert));
+        body.append(group('Startup', device, DEVICE_FIELDS.startup));
+        const effects = effectsBlock(device);
+        body.append(effects.section);
+        if (effects.badge) {
+          summary.append(effects.badge);
+        }
+      }
+
+      // Confirmation is done inline rather than with window.confirm(): the
+      // settings page runs in a sandboxed iframe without allow-modals, where
+      // confirm() is ignored and does not return true - so guarding on it
+      // made the button silently do nothing at all.
+      const danger = document.createElement('div');
+      danger.className = 'gv-danger';
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn btn-danger btn-sm';
+      remove.textContent = 'Remove this device';
+
+      const confirmRow = document.createElement('div');
+      confirmRow.className = 'gv-actions';
+      confirmRow.style.display = 'none';
+      const question = document.createElement('span');
+      question.className = 'gv-note';
+      question.style.alignSelf = 'center';
+      const yes = document.createElement('button');
+      yes.type = 'button';
+      yes.className = 'btn btn-danger btn-sm';
+      yes.textContent = 'Remove';
+      const no = document.createElement('button');
+      no.type = 'button';
+      no.className = 'btn btn-elegant btn-sm';
+      no.textContent = 'Cancel';
+      confirmRow.append(question, yes, no);
+
+      remove.addEventListener('click', () => {
+        question.textContent = 'Remove ' + (device.name || device.deviceId || 'this device') + '?';
+        remove.style.display = 'none';
+        confirmRow.style.display = '';
+      });
+      no.addEventListener('click', () => {
+        confirmRow.style.display = 'none';
+        remove.style.display = '';
+      });
+      yes.addEventListener('click', () => {
+        const label = device.name || device.deviceId || 'the device';
+        const at = platform.devices.indexOf(device);
+        if (at >= 0) {
+          platform.devices.splice(at, 1);
+        }
+        card.remove();
+        document.getElementById('gv-nodevices').style.display =
+          platform.devices.length === 0 ? '' : 'none';
+        stage();
+        homebridge.toast.info(
+          'Removed. Press Save to apply — with auto-discovery on, a device Govee still reports will come back.',
+          label,
+        );
+      });
+      danger.append(remove, confirmRow);
+      body.append(danger);
+
+      retitle();
+      return card;
+    }
+
+    (async () => {
+      homebridge.showSpinner();
+      let discovered;
+      try {
+        config = await homebridge.getPluginConfig();
+        discovered = await homebridge.request('/effects');
+      } catch (err) {
+        homebridge.hideSpinner();
+        homebridge.toast.error(err.message || String(err), 'Could not load the configuration');
+        return;
+      }
+      homebridge.hideSpinner();
+
+      if (!config.length) {
+        config.push({ platform: 'GoveeDirect', name: 'Govee Direct' });
+      }
+      platform = config[0];
+      if (!Array.isArray(platform.devices)) {
+        platform.devices = [];
+      }
+      catalogs = new Map((discovered.devices || []).map((d) => [d.deviceId, d.effects]));
+      exposed = discovered.exposed || null;
+
+      document.getElementById('gv-lead').textContent =
+        'Every device is a card with all of its settings, including which of its effects reach HomeKit. '
+        + 'Changes take effect when you press Save.';
+
+      const platformCard = document.createElement('details');
+      platformCard.className = 'gv-card';
+      platformCard.open = platform.devices.length === 0;
+      platformCard.innerHTML = '<summary><span class="gv-title">Broker and platform</span></summary>';
+      const platformBody = document.createElement('div');
+      platformBody.className = 'gv-body';
+      platformBody.append(group('Connection', platform, PLATFORM_FIELDS));
+      platformCard.append(platformBody);
+      document.getElementById('gv-platform').append(platformCard);
+
+      const devicesEl = document.getElementById('gv-devices');
+      for (const device of platform.devices) {
+        devicesEl.append(deviceCard(device));
+      }
+      document.getElementById('gv-nodevices').style.display =
+        platform.devices.length === 0 ? '' : 'none';
+
+      document.getElementById('gv-add').addEventListener('click', () => {
+        const device = { name: 'New device', deviceId: '' };
+        platform.devices.push(device);
+        const card = deviceCard(device);
+        card.open = true;
+        devicesEl.append(card);
+        document.getElementById('gv-nodevices').style.display = 'none';
+        stage();
+      });
+    })();
+  })();
+</script>

@@ -4,10 +4,9 @@ A Homebridge dynamic platform plugin that drives Govee lights and humidifiers
 through Govee's official [Developer Platform API](https://developer.govee.com/)
 directly. It needs no MQTT broker and no bridge process in between.
 
-> **Status: in development.** v0.2.0 installs and starts and contains the
-> Govee API client, but does not discover or control any device yet. The
-> plugin is
-> the successor of
+> **Status: in development.** v0.3.0 has the full HomeKit layer and talks to
+> Govee's API. It has been tested with automated tests only and has not yet
+> controlled a real device. The plugin is the successor of
 > [homebridge-govee-gv2mqtt](https://github.com/WhyElEss/homebridge-govee-gv2mqtt),
 > which depends on the [govee2mqtt](https://github.com/wez/govee2mqtt) bridge.
 > That bridge has had no maintainer activity since April 2026.
@@ -20,8 +19,7 @@ directly. It needs no MQTT broker and no bridge process in between.
   API are not used.
 - **Commands are built from each device's own capability list,** as returned
   by `GET /router/api/v1/user/devices`: value ranges, enum values and which
-  struct fields are required. Nothing per model is hard-coded where the API
-  describes it.
+  struct fields are required.
 - **Govee's published rate limits are enforced client-side,** before a
   request is sent (see [docs/ADR.md](docs/ADR.md)).
 - **HomeKit behaviour** (command coalescing, hub brightness bursts, Adaptive
@@ -40,8 +38,92 @@ The plugin is being built against these devices:
 | H600B | Govee candle light (two units) |
 | H7140 | GoveeLife Smart Humidifier Lite |
 
-Other Govee devices may work if the Platform API lists the same
-capabilities, but they have not been tested.
+Govee's device list gives each device a type. Devices of type
+`devices.types.light` become lights and `devices.types.humidifier` become
+humidifiers. Other types, such as the Music Sync Box (`devices.types.box`),
+are not exposed.
+
+## What each light becomes
+
+- **`<name>`**: a Lightbulb with On/Off, Brightness, Hue/Saturation, Color
+  Temperature and, optionally, Adaptive Lighting.
+- **`<name> Effects`**: a Television accessory whose inputs are the device's
+  effects:
+  - Govee's scenes for that device (`/device/scenes`);
+  - its DIY scenes (`/device/diy-scenes`) and snapshots;
+  - its music modes, listed as `Music: <mode>`.
+
+  On the H6022, five more music modes from the Govee app arrive as plain
+  scenes (Light Waves, Colour Painting, Hopping, Dandelion, Meteor Shower).
+  The plugin shows them as `Music: …` too; this changes the display name
+  only. Input 1, "Normal Light", returns the lamp to normal light. Turn this
+  accessory off per device with `enableEffects: false`. On the plugin's
+  settings page you can choose which effects appear (`visibleEffects`). The
+  cap is 97, because HomeKit allows 100 services per accessory.
+- **`<name> Alert`** (optional, `enableAlert: true`): a switch for "flash this
+  light, then put it back exactly how it was".
+  - On: the plugin takes a snapshot of the light's state, effect included,
+    and sets `alertHue` / `alertSaturation` / `alertBrightness` (default
+    full red).
+  - Off: it restores the snapshot.
+
+**Power-on brightness.** Turning a light on without a brightness from HomeKit
+brings it up at 100 %. This covers a tap on the tile, Effects *Active* and
+"Normal Light". A brightness sent with the power-on (Siri "30 %", a slider
+dragged from off) is used instead.
+
+**Adaptive Lighting.** Before each Adaptive Lighting adjustment, the plugin
+reads the lamp's state from Govee first. It sends the new colour temperature
+only if the lamp is still on and in normal-light mode. This is because a
+lamp switched off with its own button is not visible until the next state
+read.
+
+## Humidifiers
+
+A humidifier is one accessory with two services:
+
+- **Humidifier:** power, and the mist level as *Fan Speed*. The H7140 has
+  nine levels in its Manual mode; 0 % is level 1, not off.
+- **Night Light:** on/off, colour and brightness.
+
+Switching the humidifier off puts the light out; switching it on brings the
+light back as it was. HomeKit makes *Current Relative Humidity* mandatory;
+the device has no sensor, so it stays at 0 %. While Govee reports the device
+offline, HomeKit shows *No Response* and nothing is sent.
+
+## How state reaches HomeKit
+
+Govee's event broker carries only events such as "out of water", not
+lamp state (docs/ADR.md, ADR-4). State therefore comes from reading each
+device:
+
+- every `pollIntervalMs` (default 15 minutes);
+- 5 seconds after every command;
+- before each Adaptive Lighting adjustment.
+
+A lamp switched with its own button shows the change in HomeKit at the next
+of these reads. While Govee reports a device offline, its state is not used:
+Govee's documentation calls it historical data.
+
+The account's device list is read at startup and every 10 minutes.
+
+- **Removal:** a device that is missing from two lists in a row leaves
+  HomeKit, and stays out across restarts. A failed read never removes
+  anything.
+- **Return:** a removed device comes back when it is in the account again.
+- **Startup without the list:** when the list cannot be read at startup,
+  devices known from the Homebridge cache still work.
+
+## Install
+
+The plugin is installed as a git dependency. Add this to the `dependencies`
+in the `package.json` of your Homebridge storage directory:
+
+```json
+"homebridge-govee-direct": "github:WhyElEss/homebridge-govee-direct"
+```
+
+npm builds the plugin on install (`prepare`).
 
 ## Configuration
 
@@ -49,22 +131,46 @@ capabilities, but they have not been tested.
 {
   "platform": "GoveeDirect",
   "name": "Govee Direct",
-  "apiKey": "<your Govee API key>"
+  "apiKey": "<your Govee API key>",
+  "devices": [
+    { "name": "Lava Lamp", "deviceId": "AA:BB:CC:DD:EE:FF:00:03" }
+  ]
 }
 ```
 
-| Option | Required | Meaning |
+| Option | Default | Meaning |
 | --- | --- | --- |
-| `platform` | yes | Always `GoveeDirect`. |
-| `name` | yes | The name shown in the Homebridge log. |
-| `apiKey` | to start | Your Govee Developer API key, applied for in the Govee Home app under *Settings → Apply for API Key*. Without it the plugin logs `No Govee API key configured; the plugin is not starting.` and does nothing. |
+| `platform` | — | Always `GoveeDirect`. |
+| `name` | — | The name shown in the Homebridge log. |
+| `apiKey` | — | Your Govee Developer API key, applied for in the Govee Home app under *Settings → Apply for API Key*. Without it the plugin logs `No Govee API key configured; the plugin is not starting.` and does nothing. |
+| `autoDiscover` | `false` | Expose every light and humidifier on the account, adding each to `devices`. When off, only the devices listed are exposed. |
+| `optimisticCacheMs` | `10000` | For this long after a command, a report on that property is believed only if it agrees with the command. |
+| `pollIntervalMs` | `900000` | How often each device's state is read. |
+| `devices` | `[]` | One entry per device (below). |
+
+Per device:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `name`, `deviceId` | — | The accessory name, and the Govee device id, with or without colons. |
+| `enabled` | `true` | `false` keeps the device out of HomeKit without deleting its entry. |
+| `adaptiveLighting` | `true` | Adaptive Lighting on the Lightbulb. |
+| `enableEffects` | `true` | The Effects accessory. |
+| `visibleEffects` | all | Set on the settings page; `[]` means only "Normal Light". |
+| `minMireds`, `maxMireds` | `111`, `500` | Colour temperature range shown in HomeKit. |
+| `colorSaturationThreshold` | `0.75` | Below this saturation, a colour picked in Home goes out as a colour temperature. |
+| `enableAlert`, `alertHue`, `alertSaturation`, `alertBrightness` | `false`, `0`, `100`, `100` | The Alert switch. |
+| `turnOffOnStartup`, `turnOffOnStartupDelayMs` | `false`, `10000` | Switch the light off this long after Homebridge starts. |
 
 Generating a new API key disables every older key on the account at once
 (Govee changelog, policy in force from 2026-05-15). Put the new key into
 every program that uses the old one, straight after generating it.
 
-The plugin does not discover or control devices yet; this section grows as
-it does.
+## Tests
+
+`npm test` builds and runs 109 tests with `node --test`. They use the real
+HAP-NodeJS and anonymised responses captured from the devices above
+(`test/fixtures`). No test touches the network.
 
 ## License
 

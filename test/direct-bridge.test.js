@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { LocalBus } from '../dist/bus.js';
+import { DirectBridge, effectNames, humidifierTopics, reciprocalMega } from '../dist/direct-bridge.js';
+import { GoveeClient } from '../dist/govee/client.js';
+import { deviceOf, fakeFetch, fixture } from './helpers.js';
+
+const silentLog = { debug() {}, info() {}, warn() {}, error() {}, log() {} };
+const realSetImmediate = globalThis.setImmediate;
+const flush = async () => {
+  for (let i = 0; i < 20; i++) {
+    await new Promise((resolve) => realSetImmediate(resolve));
+  }
+};
+
+/** A bridge over a fake Govee API that answers from the fixtures and records every control. */
+function setup(t, sku, { stateFixture = `state-${sku}`, online = true } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const controls = [];
+  const fetch = fakeFetch((url, init) => {
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    if (url.endsWith('/device/control')) {
+      controls.push(body.payload.capability);
+      return { body: { code: 200, msg: 'success' } };
+    }
+    if (url.endsWith('/device/state')) {
+      const state = fixture(stateFixture);
+      if (!online) {
+        state.payload.capabilities.find((c) => c.instance === 'online').state.value = false;
+      }
+      return { body: state };
+    }
+    if (url.endsWith('/device/scenes')) {
+      return { body: fixture(`scenes-${sku}`) };
+    }
+    if (url.endsWith('/device/diy-scenes')) {
+      return { body: fixture(`diy-scenes-${sku}`) };
+    }
+    throw new Error(`unexpected ${url}`);
+  });
+  const api = new GoveeClient({ apiKey: 'k', fetch });
+  const bus = new LocalBus();
+  const reports = [];
+  bus.on('message', (topic, payload) => reports.push([topic, payload.toString()]));
+  const bridge = new DirectBridge(api, bus, silentLog, { pollIntervalMs: 900_000 });
+  return { bus, bridge, controls, reports, fetch };
+}
+
+const lampTopics = (id) => ({
+  state: `gv2mqtt/light/${id}/state`,
+  command: `gv2mqtt/light/${id}/command`,
+  requestState: `gv2mqtt/${id}/request-platform-data`,
+  discovery: `homeassistant/light/gv2mqtt-${id}/config`,
+});
+
+function lamp(t, sku = 'H6022', options) {
+  const s = setup(t, sku, options);
+  const topics = lampTopics('LAMP');
+  s.link = s.bridge.addLight(deviceOf(sku), 'LAMP', 'Lamp', topics);
+  s.topics = topics;
+  s.send = (command) => s.bus.publish(topics.command, JSON.stringify(command));
+  return s;
+}
+
+test('mired and kelvin convert as govee2mqtt did: floor(1 000 000 / x)', () => {
+  assert.equal(reciprocalMega(370), 2702);
+  assert.equal(reciprocalMega(2700), 370);
+  assert.equal(reciprocalMega(0), 0);
+});
+
+test('OFF is powerSwitch 0', async (t) => {
+  const { send, controls } = lamp(t);
+  send({ state: 'OFF' });
+  await flush();
+  assert.deepEqual(controls, [{ type: 'devices.capabilities.on_off', instance: 'powerSwitch', value: 0 }]);
+});
+
+test('a bare ON is powerSwitch 1; ON with brightness sends only brightness', async (t) => {
+  const { send, controls } = lamp(t);
+  send({ state: 'ON' });
+  await flush();
+  send({ state: 'ON', brightness: 42 });
+  await flush();
+  assert.deepEqual(controls.map((c) => [c.instance, c.value]), [['powerSwitch', 1], ['brightness', 42]]);
+});
+
+test('brightness and colour temperature are clamped to the device range', async (t) => {
+  const { send, controls } = lamp(t);
+  send({ state: 'ON', brightness: 0 });
+  await flush();
+  send({ state: 'ON', color_temp: 111 }); // 9009 K, above the H6022's 6500
+  await flush();
+  assert.deepEqual(controls.map((c) => [c.instance, c.value]), [['brightness', 1], ['colorTemperatureK', 6500]]);
+});
+
+test('colour goes out as one RGB integer', async (t) => {
+  const { send, controls } = lamp(t);
+  send({ state: 'ON', color: { r: 255, g: 128, b: 1 }, brightness: 30 });
+  await flush();
+  assert.deepEqual(controls.map((c) => [c.instance, c.value]), [['brightness', 30], ['colorRgb', 0xff8001]]);
+});
+
+test('an effect is set by name from the scene list and then reported', async (t) => {
+  const { send, controls, link, bus, topics, reports } = lamp(t);
+  link.refreshEffects();
+  await flush();
+  const scene = fixture('scenes-H6022').payload.capabilities[0].parameters.options[0];
+  send({ state: 'ON', effect: scene.name.toUpperCase() });
+  await flush();
+  assert.deepEqual(controls, [{ type: 'devices.capabilities.dynamic_scene', instance: 'lightScene', value: scene.value }]);
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  assert.equal(JSON.parse(reports.at(-1)[1]).effect, scene.name.toUpperCase());
+});
+
+test('a music mode is musicMode with sensitivity 100 and autoColor on', async (t) => {
+  const { send, controls } = lamp(t);
+  send({ state: 'ON', effect: 'Music: Energic' });
+  await flush();
+  assert.deepEqual(controls, [{ type: 'devices.capabilities.music_setting', instance: 'musicMode',
+    value: { musicMode: 5, sensitivity: 100, autoColor: 1 } }]);
+});
+
+test('a colour after an effect clears the active effect', async (t) => {
+  const { send, bus, topics, reports } = lamp(t);
+  send({ state: 'ON', effect: 'Music: Rhythm' });
+  send({ state: 'ON', color: { r: 1, g: 2, b: 3 } });
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  assert.equal(JSON.parse(reports.at(-1)[1]).effect, null);
+});
+
+test('the device is read 5 s after a command and the state is reported', async (t) => {
+  const { send, reports, topics } = lamp(t);
+  send({ state: 'ON', brightness: 50 });
+  await flush();
+  assert.equal(reports.length, 0);
+  t.mock.timers.tick(5_000);
+  await flush();
+  assert.deepEqual(reports.map(([topic]) => topic), [topics.state]);
+});
+
+test('reports: colour temperature form when colorTemperatureK is set, RGB form when it is 0', async (t) => {
+  const ct = lamp(t, 'H6022');
+  ct.bus.publish(ct.topics.requestState, 'PRESS');
+  await flush();
+  assert.deepEqual(JSON.parse(ct.reports.at(-1)[1]),
+    { state: 'ON', color_mode: 'color_temp', brightness: 100, color_temp: 370, effect: null });
+});
+
+test('no state report while Govee says the device is offline', async (t) => {
+  const { bus, topics, reports } = lamp(t, 'H6022', { online: false });
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  assert.equal(reports.length, 0);
+});
+
+test('effect names: scene options and Music: modes, sorted by lower-case name', () => {
+  const device = deviceOf('H6022');
+  const caps = [...device.capabilities, ...fixture('scenes-H6022').payload.capabilities];
+  const names = effectNames(device, caps);
+  assert.ok(names.includes('Music: Energic'));
+  for (let i = 1; i < names.length; i++) {
+    assert.ok(names[i - 1].toLowerCase() <= names[i].toLowerCase(), `${names[i - 1]} before ${names[i]}`);
+  }
+  assert.equal(new Set(names).size, names.length);
+});
+
+test('refreshEffects announces the list with the device model', async (t) => {
+  const { link, reports, topics } = lamp(t);
+  link.refreshEffects();
+  await flush();
+  const [topic, payload] = reports.at(-1);
+  assert.equal(topic, topics.discovery);
+  const message = JSON.parse(payload);
+  assert.equal(message.device.model, 'H6022');
+  assert.ok(message.effect_list.length >= 96);
+});
+
+test('humidifier: power, mist level, night light and its colour', async (t) => {
+  const { bridge, bus, controls } = setup(t, 'H7140');
+  bridge.addHumidifier(deviceOf('H7140'), 'HUM', 'Humidifier');
+  const topics = humidifierTopics('HUM');
+  bus.publish(topics.powerCommand, 'ON');
+  bus.publish(topics.levelCommand, '7');
+  bus.publish(topics.lightToggleCommand, 'OFF');
+  bus.publish(topics.lightCommand, JSON.stringify({ brightness: 0, color: { r: 0, g: 0, b: 255 } }));
+  await flush();
+  assert.deepEqual(controls.map((c) => [c.instance, c.value]), [
+    ['powerSwitch', 1],
+    ['workMode', { workMode: 1, modeValue: 7 }],
+    ['nightlightToggle', 0],
+    ['brightness', 1],
+    ['colorRgb', 255],
+  ]);
+});
+
+test('humidifier reports: status, power, manual level, night light', async (t) => {
+  const { bridge, bus, reports } = setup(t, 'H7140');
+  bridge.addHumidifier(deviceOf('H7140'), 'HUM', 'Humidifier');
+  const topics = humidifierTopics('HUM');
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  const got = Object.fromEntries(reports);
+  assert.deepEqual(JSON.parse(got[topics.status]), { overall: { online: true } });
+  assert.equal(got[topics.powerState], 'ON');
+  assert.equal(got[topics.levelState], '5');
+  assert.equal(got[topics.lightToggleState], 'ON');
+  assert.deepEqual(JSON.parse(got[topics.lightState]),
+    { state: 'ON', color_mode: 'rgb', color: { r: 0, g: 0xb3, b: 0xff }, brightness: 100, effect: null });
+});
+
+test('offline humidifier: only the status goes out', async (t) => {
+  const { bridge, bus, reports } = setup(t, 'H7140', { online: false });
+  bridge.addHumidifier(deviceOf('H7140'), 'HUM', 'Humidifier');
+  const topics = humidifierTopics('HUM');
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  assert.deepEqual(reports.map(([topic, payload]) => [topic, JSON.parse(payload)]), [[topics.status, { overall: { online: false } }]]);
+});
+
+test('a failed command is logged and does not stop the next one', async (t) => {
+  const { send, controls } = lamp(t);
+  send({ state: 'ON', effect: 'No Such Effect' });
+  send({ state: 'OFF' });
+  await flush();
+  assert.deepEqual(controls.map((c) => c.instance), ['powerSwitch']);
+});

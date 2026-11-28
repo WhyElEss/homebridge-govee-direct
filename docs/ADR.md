@@ -127,7 +127,7 @@ and the [Verified Plugins requirements](https://github.com/homebridge/plugins/wi
 ## ADR-7: The Govee API client (v0.2.0, 2026-11-27)
 
 `src/govee/client.ts`, `src/govee/rate-limiter.ts` and `src/govee/capabilities.ts`.
-The platform does not use them yet; stage 4 wires them in.
+Since v0.3.0 the platform uses them through DirectBridge (ADR-8).
 
 **Requests.** These are as documented: `GET /user/devices`, and
 `POST /device/state`, `/device/control`, `/device/scenes` and
@@ -207,3 +207,111 @@ devices, their state, scenes and DIY scenes in 3.4 s.
 For the H7140 and the H1162 the scene endpoints answer with the
 `GoveeApiError` above. The H1162 reports `online: false`. No control
 request was sent.
+
+## ADR-8: The HomeKit layer behind an in-process bus (v0.3.0, 2026-11-27)
+
+**Decision.** These files come from homebridge-govee-gv2mqtt v0.12.2
+(`ea086cf`): `govee-device.ts`, `humidifier.ts`, `light-accessory.ts`,
+`effects-accessory.ts`, `alert-accessory.ts`, `effects.ts`, `color.ts` and
+`tlv.ts`. They carry every behaviour decided and measured there: coalescing,
+per-property echo handling, hub bursts, power-on at 100 %, asking before an
+Adaptive Lighting nudge, the humidifier model and the effect catalog cache.
+
+They still talk the way they talked to govee2mqtt: publish on a channel, and
+receive reports and discovery messages on channels. The channel names and
+payloads are unchanged. An in-process `LocalBus` (`src/bus.ts`) carries
+them, with no broker and no network. `DirectBridge` (`src/direct-bridge.ts`)
+answers through the API client.
+
+**Why.** It is the smallest change at the boundary. 61 tests of the
+predecessor (lamps and humidifier) now pass unchanged, on HAP-NodeJS 2.3.0,
+the version Homebridge 2.5.0 uses. Those tests pin down the behaviour the
+owner confirmed on the real lamps.
+
+**Changes made while porting:**
+
+- CommonJS became ESM.
+- `MqttClient` became the `Bus` interface.
+- Four log texts no longer name MQTT or gv2mqtt.
+- Lint fixes that change no behaviour: string quotes, function order, and
+  definite assignment in `hueSatToRgb`. The typed-event declaration merge in
+  `GoveeDevice` carries an eslint-disable comment for that one rule.
+
+**What DirectBridge does.** Where Govee's API leaves a choice, it does what
+govee2mqtt did (wez/govee2mqtt `6f5a844`), because the ported echo handling
+was tuned against that behaviour:
+
+- **Light command order** (`hass.rs` `mqtt_light_command`): OFF is
+  powerSwitch 0. Otherwise the bridge sends brightness, then an effect (which
+  ends the command), then colour, then colour temperature. It sends
+  powerSwitch 1 only when none of those was given. Brightness and colour
+  temperature are clamped to the device's range here, before the strict
+  client checks them. Kelvin is floor(1 000 000 / mired).
+- **Effects** are matched by name, case-insensitively. Music modes go out
+  as `{musicMode, sensitivity: 100, autoColor: 1}`, the values govee2mqtt
+  sent. A colour or colour temperature clears the active effect
+  (`set_active_scene`).
+- **Effect list:** scene, DIY, snapshot and mode options with names, plus
+  `Music: <mode>`. It is sorted by lower-case name and exact duplicates are
+  dropped (`sort_and_dedup_scenes`). It is announced with `device.model`, the
+  SKU.
+- **Reads:** the device is read 5 s after a command, every `pollIntervalMs`
+  (default 900 s, govee2mqtt's `POLL_INTERVAL`), and on request. Every
+  successful read is reported (`poll_platform_api` → `notify_of_state_change`).
+- **Report format:** a light report uses the color_temp form when
+  colorTemperatureK is non-zero, else the rgb form (`light.rs`
+  `notify_state`).
+- **Humidifier:** power is powerSwitch. The mist level is workMode
+  `{workMode: 1, modeValue: N}`. The night light is nightlightToggle plus
+  brightness and colorRgb. The level is reported only while workMode is 1,
+  as govee2mqtt's `WorkModeNumber`.
+
+**Deliberate differences from govee2mqtt:**
+
+- No state is reported while `online` is false, because Govee's
+  documentation calls that state historical. For a humidifier the online
+  status is still sent, so HomeKit shows *No Response*.
+- One read 5 s after each command batch, not one after each capability.
+- No undocumented scene source (ADR-1).
+
+**Platform lifecycle** (`src/platform.ts`, new). This replaces the
+predecessor's MQTT discovery.
+
+- Devices and their kind come from `GET /user/devices`: a light is
+  `devices.types.light`, a humidifier is `devices.types.humidifier`, and
+  other types are not exposed.
+- The device's API entry is kept in the main accessory's context. When the
+  list cannot be read at startup, cached devices are set up from it.
+- Cached accessories that nothing claims are pruned only after the first
+  successful list.
+- A device missing from two lists in a row leaves HomeKit. It is kept in
+  `persist/homebridge-govee-direct.removed.json` and comes back when it
+  returns to the account. A failed read removes nothing. These rules are
+  carried over from the predecessor.
+- Ids are compared in the compact form (`compactDeviceId`), so a `devices`
+  list from the predecessor works unchanged.
+
+**Settings page** (`homebridge-ui/`), ported. `server.js` is now ESM. It reads
+only cached entries whose `plugin` is `homebridge-govee-direct`; Homebridge
+writes that field (`dist/platformAccessory.js`, serialize). The predecessor
+writes the same context shape with the same ids and may run alongside. The
+page matches devices by the compact id. Its platform fields are `apiKey`,
+`optimisticCacheMs`, `pollIntervalMs` and `autoDiscover`.
+
+**Tests.** 109 tests, all passing on Node 22.23.5, 24.22.3 and 26.13.1, and
+lint is clean:
+
+- 21 for the API client;
+- 61 ported from the predecessor, for lamps and the humidifier;
+- 17 for the bridge;
+- 10 for the platform lifecycle.
+
+The platform tests rebuild cached accessories with
+`Accessory.serialize`/`deserialize`, as Homebridge does on a restart.
+Homebridge 2.5.0 loads the plugin with a configured lamp and no network. It
+logs "Could not read the Govee device list: fetch failed", keeps going, and
+removes nothing.
+
+**Not yet measured** (stage 5): how soon `/device/state` reflects a
+command. The 10 s echo window and the 5 s read after a command come from
+govee2mqtt-era measurements.

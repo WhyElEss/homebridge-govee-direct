@@ -2,7 +2,7 @@
   "name": "homebridge-govee-direct",
   "displayName": "Govee Direct",
   "type": "module",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Govee lights and humidifiers in HomeKit over Govee's official Developer Platform API, with no MQTT broker or bridge process in between.",
   "author": "Yuri Stanislavski",
@@ -32,8 +32,12 @@
     "prepare": "npm run build",
     "prepublishOnly": "npm run lint && npm run build"
   },
+  "dependencies": {
+    "@homebridge/plugin-ui-utils": "^2.3.1"
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@homebridge/hap-nodejs": "^2.3.0",
     "@types/node": "^26.2.0",
     "eslint": "^10.9.0",
     "homebridge": "^2.4.0",

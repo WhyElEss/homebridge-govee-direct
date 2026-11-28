@@ -315,3 +315,54 @@ removes nothing.
 **Not yet measured** (stage 5): how soon `/device/state` reflects a
 command. The 10 s echo window and the 5 s read after a command come from
 govee2mqtt-era measurements.
+
+## ADR-9: Measured on the real lamp, stage 5 (2026-11-28)
+
+**Setup.**
+
+- Isolation: the govee2mqtt container was stopped, so the predecessor
+  could not send its own commands (AL nudges, its off-defence watchdog).
+  This was the owner's choice.
+- Install: homebridge-govee-direct v0.3.0 from GitHub, in the live
+  Homebridge, on its own child bridge with one device, the H6022.
+- Method: a script in the Homebridge container used the plugin's own
+  `GoveeClient` to send one control and then read `/device/state` about
+  once a second, for up to 25 s. The lamp was restored to its prior state
+  at the end.
+
+**Result, first series** (clean; the lamp was untouched by anything else):
+
+| Command | Control request | State shows it after | Later reads contradict it |
+| --- | --- | --- | --- |
+| powerSwitch 0 | 166 ms | 1.36 s | never |
+| powerSwitch 1 | 97 ms | 1.15 s | never |
+| brightness 30 | 119 ms | 1.20 s | never |
+| brightness 80 | 182 ms | 1.24 s | never |
+| colorTemperatureK 3000 | 96 ms | 1.18 s | never |
+| colorTemperatureK 5000 | 180 ms | 1.32 s | never |
+| colorRgb 0xFF0000 | 114 ms | 1.17 s | never |
+
+In every case the first read after about 1.2 s already showed the new value,
+and no later read in the 6 s after that showed an older one. There was no
+spurious OFF and no out-of-order value.
+
+In the second series, the state reads came every 2 s once the 30-read burst
+was spent. All seven commands showed after 1.18 to 1.95 s. From 08:43:22
+the owner also operated the lamp from the Home app through the new bridge
+(power, brightness, effects; every write logged as `HomeKit set ...`), so
+the later changes in that series are theirs, not interference.
+
+Also measured: a colour command sets colorTemperatureK to 0 in the state,
+and a colour temperature command sets it back. This is the rule
+`DirectBridge` uses to choose between the rgb and color_temp report.
+
+**What it means (not yet acted on).**
+
+- The 5 s read after a command (govee2mqtt's value) is about four times
+  longer than Govee needs.
+- In these runs, Govee's state API did not show the stale or out-of-order
+  reports that the predecessor's echo handling was built for. Those were
+  seen through govee2mqtt.
+- Any change to `POST_CONTROL_POLL_MS` or to `optimisticCacheMs` is a
+  separate decision for the owner, because it changes how the lamps are
+  handled.

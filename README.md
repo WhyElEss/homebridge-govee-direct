@@ -4,9 +4,9 @@ A Homebridge dynamic platform plugin that drives Govee lights and humidifiers
 through Govee's official [Developer Platform API](https://developer.govee.com/)
 directly. It needs no MQTT broker and no bridge process in between.
 
-> **Status: in development.** v0.3.0 has the full HomeKit layer and talks to
-> Govee's API. It has been tested with automated tests only and has not yet
-> controlled a real device. The plugin is the successor of
+> **Status: in use.** Since 2026-11-28, v0.3.0 drives all the devices listed
+> below. Measurements on the real lamps are in [docs/ADR.md](docs/ADR.md),
+> ADR-9. The plugin is the successor of
 > [homebridge-govee-gv2mqtt](https://github.com/WhyElEss/homebridge-govee-gv2mqtt),
 > which depends on the [govee2mqtt](https://github.com/wez/govee2mqtt) bridge.
 > That bridge has had no maintainer activity since April 2026.

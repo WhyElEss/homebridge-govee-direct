@@ -1,0 +1,321 @@
+{
+  "requestId": "fx-H6052-scenes",
+  "msg": "success",
+  "code": 200,
+  "payload": {
+    "sku": "H6052",
+    "device": "AA:BB:CC:DD:EE:FF:00:01",
+    "capabilities": [
+      {
+        "type": "devices.capabilities.dynamic_scene",
+        "instance": "lightScene",
+        "parameters": {
+          "dataType": "ENUM",
+          "options": [
+            {
+              "name": "Sunrise",
+              "value": {
+                "id": 196,
+                "paramId": 177
+              }
+            },
+            {
+              "name": "Sunset",
+              "value": {
+                "id": 197,
+                "paramId": 178
+              }
+            },
+            {
+              "name": "Rainbow",
+              "value": {
+                "id": 198,
+                "paramId": 179
+              }
+            },
+            {
+              "name": "Sunset Glow",
+              "value": {
+                "id": 199,
+                "paramId": 180
+              }
+            },
+            {
+              "name": "Snow flake",
+              "value": {
+                "id": 200,
+                "paramId": 181
+              }
+            },
+            {
+              "name": "Aurora",
+              "value": {
+                "id": 201,
+                "paramId": 182
+              }
+            },
+            {
+              "name": "Forest",
+              "value": {
+                "id": 202,
+                "paramId": 183
+              }
+            },
+            {
+              "name": "Ocean",
+              "value": {
+                "id": 203,
+                "paramId": 184
+              }
+            },
+            {
+              "name": "Waves",
+              "value": {
+                "id": 204,
+                "paramId": 185
+              }
+            },
+            {
+              "name": "Fire",
+              "value": {
+                "id": 205,
+                "paramId": 186
+              }
+            },
+            {
+              "name": "Dark Clouds",
+              "value": {
+                "id": 2457,
+                "paramId": 2565
+              }
+            },
+            {
+              "name": "Morning",
+              "value": {
+                "id": 730,
+                "paramId": 784
+              }
+            },
+            {
+              "name": "Firefly",
+              "value": {
+                "id": 2458,
+                "paramId": 2568
+              }
+            },
+            {
+              "name": "Sky",
+              "value": {
+                "id": 731,
+                "paramId": 785
+              }
+            },
+            {
+              "name": "Flowing Light",
+              "value": {
+                "id": 2459,
+                "paramId": 2569
+              }
+            },
+            {
+              "name": "Flower Field",
+              "value": {
+                "id": 732,
+                "paramId": 786
+              }
+            },
+            {
+              "name": "Dense fog",
+              "value": {
+                "id": 733,
+                "paramId": 787
+              }
+            },
+            {
+              "name": "Lightning",
+              "value": {
+                "id": 734,
+                "paramId": 788
+              }
+            },
+            {
+              "name": "Falling Petals",
+              "value": {
+                "id": 735,
+                "paramId": 789
+              }
+            },
+            {
+              "name": "Feather",
+              "value": {
+                "id": 736,
+                "paramId": 790
+              }
+            },
+            {
+              "name": "Reading",
+              "value": {
+                "id": 206,
+                "paramId": 187
+              }
+            },
+            {
+              "name": "Night Light",
+              "value": {
+                "id": 207,
+                "paramId": 188
+              }
+            },
+            {
+              "name": "Fish tank",
+              "value": {
+                "id": 208,
+                "paramId": 189
+              }
+            },
+            {
+              "name": "Graffiti",
+              "value": {
+                "id": 209,
+                "paramId": 190
+              }
+            },
+            {
+              "name": "Cherry Blossom Festival",
+              "value": {
+                "id": 210,
+                "paramId": 191
+              }
+            },
+            {
+              "name": "Eating Dots",
+              "value": {
+                "id": 2460,
+                "paramId": 2570
+              }
+            },
+            {
+              "name": "Marshmallow",
+              "value": {
+                "id": 2463,
+                "paramId": 2567
+              }
+            },
+            {
+              "name": "Goldfish",
+              "value": {
+                "id": 737,
+                "paramId": 791
+              }
+            },
+            {
+              "name": "Geometry",
+              "value": {
+                "id": 738,
+                "paramId": 792
+              }
+            },
+            {
+              "name": "Kaleidoscope",
+              "value": {
+                "id": 739,
+                "paramId": 793
+              }
+            },
+            {
+              "name": "Rubik's Cube",
+              "value": {
+                "id": 740,
+                "paramId": 794
+              }
+            },
+            {
+              "name": "Train",
+              "value": {
+                "id": 741,
+                "paramId": 795
+              }
+            },
+            {
+              "name": "Kitchen Aromas",
+              "value": {
+                "id": 742,
+                "paramId": 796
+              }
+            },
+            {
+              "name": "Rings",
+              "value": {
+                "id": 743,
+                "paramId": 797
+              }
+            },
+            {
+              "name": "Dancing",
+              "value": {
+                "id": 211,
+                "paramId": 192
+              }
+            },
+            {
+              "name": "Breathe",
+              "value": {
+                "id": 212,
+                "paramId": 193
+              }
+            },
+            {
+              "name": "Gradient",
+              "value": {
+                "id": 213,
+                "paramId": 194
+              }
+            },
+            {
+              "name": "Cheerful",
+              "value": {
+                "id": 214,
+                "paramId": 195
+              }
+            },
+            {
+              "name": "Sweet",
+              "value": {
+                "id": 215,
+                "paramId": 196
+              }
+            },
+            {
+              "name": "Heartbeat",
+              "value": {
+                "id": 2462,
+                "paramId": 2571
+              }
+            },
+            {
+              "name": "Leisure",
+              "value": {
+                "id": 744,
+                "paramId": 798
+              }
+            },
+            {
+              "name": "Healing",
+              "value": {
+                "id": 745,
+                "paramId": 799
+              }
+            },
+            {
+              "name": "Dreamland",
+              "value": {
+                "id": 746,
+                "paramId": 800
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

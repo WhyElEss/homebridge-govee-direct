@@ -101,7 +101,12 @@ and the [Verified Plugins requirements](https://github.com/homebridge/plugins/wi
 
 - `tsconfig.json`, `eslint.config.js`, `.gitignore`, `.npmignore`, `LICENSE`
   and `.github/workflows/build.yml` are the template's files, unchanged
-  (template commit `7ce4f8d`). The package is ESM (`"type": "module"`), as
+  (template commit `7ce4f8d`). One exception, added in v0.2.0:
+  `tsconfig.json` has `"types": ["node"]`. TypeScript 6.0 changed the
+  default of `types` to `[]`, so `@types/node` is no longer picked up on its
+  own ([Announcing TypeScript 6.0](https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/),
+  section "`types` now defaults to `[]`"). The template imports no Node
+  module, so it does not need this; the API client imports `node:crypto`. The package is ESM (`"type": "module"`), as
   in the template.
 - Dropped from the template: the `homebridge-lib` dependency. The template
   uses it only for Eve custom services, and its own comment marks that as
@@ -118,3 +123,87 @@ and the [Verified Plugins requirements](https://github.com/homebridge/plugins/wi
   the plugin with `--network none`. Without `apiKey` it logs "No Govee API
   key configured; the plugin is not starting."; with a key it starts.
   There were no errors or warnings.
+
+## ADR-7: The Govee API client (v0.2.0, 2026-11-27)
+
+`src/govee/client.ts`, `src/govee/rate-limiter.ts` and `src/govee/capabilities.ts`.
+The platform does not use them yet; stage 4 wires them in.
+
+**Requests.** These are as documented: `GET /user/devices`, and
+`POST /device/state`, `/device/control`, `/device/scenes` and
+`/device/diy-scenes` with `{"requestId", "payload": {"sku", "device", ...}}`.
+The headers are `Govee-API-Key` and `Content-Type: application/json`.
+`requestId` is a fresh `crypto.randomUUID()`. The documentation calls it a
+"unique id in this request".
+
+**Rate limits.** Each documented limit (ADR-3) is a token bucket: capacity
+`burst`, refilled at `rpu` per unit. This is a reading of the table, not
+something Govee spells out. The "Equivalent" column (12/s gives 720/min)
+agrees with it. A request waits for a token and does not fail. Waiting
+requests are admitted in arrival order. A control request takes a token
+from its device's bucket and from the account bucket. `diy-scenes` is not
+in Govee's table, so no client-side limit is applied to it.
+
+**Errors**, measured against the live API on 2026-11-27:
+
+| Situation | What Govee returns | Thrown as |
+| --- | --- | --- |
+| Invalid API key | HTTP 401, empty body | `GoveeHttpError` (status 401) |
+| Unknown device id | HTTP 200, `{"code":400,"msg":"devices not exist"}` | `GoveeApiError` |
+| Scenes on a device without them (H7140, H1162) | HTTP 200, `{"code":400,"msg":"devices not support this instance"}` | `GoveeApiError` |
+| Rate limit | HTTP 429 per the documentation (not provoked) | `GoveeRateLimitError`, never retried |
+
+A body `code` of 429 is treated the same as HTTP 429. Govee documents no
+response body for `/device/control`. Success there means a 2xx status and a
+body `code` that is absent or 200.
+
+**Timeout.** 15 s per request. Govee documents no value; this is our choice.
+govee2mqtt uses 60 s (`platform_api.rs`).
+
+**Capability values** (`buildControl`):
+
+- An INTEGER must lie inside its range.
+- An ENUM must equal one of its option values.
+- A STRUCT must carry every field marked `required`. Fields the device does
+  not list are rejected.
+- Values outside these rules are rejected, not clamped: turning a HomeKit
+  value into a Govee one is the caller's job.
+- A STRUCT ENUM whose options are groups (`{name, options}` or
+  `{name, defaultValue}`) allows the values of the group named after the
+  option selected in the struct's other ENUM field. This matches the
+  documented `work_mode` example (H713B) and our H7140, where `modeValue`
+  1 to 9 belongs to `workMode` Manual and Auto allows only 0.
+
+**State.** `stateValues` drops entries whose value is empty, because the
+documentation says an empty value means the instance "does not support
+query". `isOnline` reads `devices.capabilities.online`. The documentation
+says that when it is false, the rest "is historical data and has no
+reference significance".
+
+**Measured differences from the documentation's examples.**
+
+- `/device/diy-scenes` returns its capability with type
+  `devices.capabilities.dynamic_scene`, as `GET /user/devices` lists it. The
+  documentation's example shows `devices.capabilities.diy_color_setting`.
+- The DIY lists of our lamps are empty (0 options).
+
+**Tests.** 21 tests in `test/` (`node --test`) run against anonymised
+responses from our devices (`test/fixtures`). The device ids are replaced by
+`AA:BB:CC:DD:EE:FF:00:nn` and the names by `<SKU> #n`, because the
+repository is public. `fetch` and the clock are injected, so no test touches
+the network or waits in real time. All tests pass on Node 22.23.5, 24.22.3
+and 26.13.1.
+
+**Live check (read-only), 2026-11-27, on the Pi.** The client read all 8
+devices, their state, scenes and DIY scenes in 3.4 s.
+
+| Model | Scene options |
+| --- | --- |
+| H6052 | 43 |
+| H6022 | 96 |
+| H1741 | 79 |
+| H600B | 63 |
+
+For the H7140 and the H1162 the scene endpoints answer with the
+`GoveeApiError` above. The H1162 reports `online: false`. No control
+request was sent.

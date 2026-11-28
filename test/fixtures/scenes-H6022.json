@@ -1,0 +1,692 @@
+{
+  "requestId": "fx-H6022-scenes",
+  "msg": "success",
+  "code": 200,
+  "payload": {
+    "sku": "H6022",
+    "device": "AA:BB:CC:DD:EE:FF:00:03",
+    "capabilities": [
+      {
+        "type": "devices.capabilities.dynamic_scene",
+        "instance": "lightScene",
+        "parameters": {
+          "dataType": "ENUM",
+          "options": [
+            {
+              "name": "Sunrise",
+              "value": {
+                "id": 11273,
+                "paramId": 18593
+              }
+            },
+            {
+              "name": "Sunset",
+              "value": {
+                "id": 11274,
+                "paramId": 18594
+              }
+            },
+            {
+              "name": "Rainbow",
+              "value": {
+                "id": 11275,
+                "paramId": 18595
+              }
+            },
+            {
+              "name": "Sunset Glow",
+              "value": {
+                "id": 11276,
+                "paramId": 18596
+              }
+            },
+            {
+              "name": "Aurora",
+              "value": {
+                "id": 11277,
+                "paramId": 18597
+              }
+            },
+            {
+              "name": "Forest",
+              "value": {
+                "id": 11278,
+                "paramId": 18598
+              }
+            },
+            {
+              "name": "Ocean",
+              "value": {
+                "id": 11279,
+                "paramId": 18599
+              }
+            },
+            {
+              "name": "Wave",
+              "value": {
+                "id": 11280,
+                "paramId": 18600
+              }
+            },
+            {
+              "name": "Snow flake",
+              "value": {
+                "id": 11281,
+                "paramId": 18601
+              }
+            },
+            {
+              "name": "Spring Wind",
+              "value": {
+                "id": 11282,
+                "paramId": 18602
+              }
+            },
+            {
+              "name": "Sky",
+              "value": {
+                "id": 11283,
+                "paramId": 18603
+              }
+            },
+            {
+              "name": "Firefly",
+              "value": {
+                "id": 11284,
+                "paramId": 18604
+              }
+            },
+            {
+              "name": "Fire",
+              "value": {
+                "id": 11285,
+                "paramId": 18605
+              }
+            },
+            {
+              "name": "Falling Petals",
+              "value": {
+                "id": 11286,
+                "paramId": 18606
+              }
+            },
+            {
+              "name": "Cherry blossoms",
+              "value": {
+                "id": 11287,
+                "paramId": 18607
+              }
+            },
+            {
+              "name": "Raining",
+              "value": {
+                "id": 11288,
+                "paramId": 18608
+              }
+            },
+            {
+              "name": "Desert",
+              "value": {
+                "id": 11289,
+                "paramId": 18609
+              }
+            },
+            {
+              "name": "Karst Cave",
+              "value": {
+                "id": 11290,
+                "paramId": 18610
+              }
+            },
+            {
+              "name": "Mountain Forest",
+              "value": {
+                "id": 11291,
+                "paramId": 18611
+              }
+            },
+            {
+              "name": "Feather",
+              "value": {
+                "id": 11292,
+                "paramId": 18612
+              }
+            },
+            {
+              "name": "Spring",
+              "value": {
+                "id": 11293,
+                "paramId": 18613
+              }
+            },
+            {
+              "name": "Summer",
+              "value": {
+                "id": 11294,
+                "paramId": 18614
+              }
+            },
+            {
+              "name": "Fall",
+              "value": {
+                "id": 11295,
+                "paramId": 18615
+              }
+            },
+            {
+              "name": "Winter",
+              "value": {
+                "id": 11296,
+                "paramId": 18616
+              }
+            },
+            {
+              "name": "Lake",
+              "value": {
+                "id": 11297,
+                "paramId": 18617
+              }
+            },
+            {
+              "name": "White Light",
+              "value": {
+                "id": 11298,
+                "paramId": 18618
+              }
+            },
+            {
+              "name": "Reading",
+              "value": {
+                "id": 11299,
+                "paramId": 18619
+              }
+            },
+            {
+              "name": "Night Light",
+              "value": {
+                "id": 11300,
+                "paramId": 18620
+              }
+            },
+            {
+              "name": "Morning",
+              "value": {
+                "id": 11301,
+                "paramId": 18621
+              }
+            },
+            {
+              "name": "Afternoon",
+              "value": {
+                "id": 11302,
+                "paramId": 18622
+              }
+            },
+            {
+              "name": "Leisure",
+              "value": {
+                "id": 11303,
+                "paramId": 18623
+              }
+            },
+            {
+              "name": "Refreshing",
+              "value": {
+                "id": 11304,
+                "paramId": 18624
+              }
+            },
+            {
+              "name": "Fish tank",
+              "value": {
+                "id": 11305,
+                "paramId": 18625
+              }
+            },
+            {
+              "name": "Goldfish",
+              "value": {
+                "id": 11306,
+                "paramId": 18626
+              }
+            },
+            {
+              "name": "Train",
+              "value": {
+                "id": 11307,
+                "paramId": 18627
+              }
+            },
+            {
+              "name": "Kitchen Aromas",
+              "value": {
+                "id": 11308,
+                "paramId": 18628
+              }
+            },
+            {
+              "name": "Breathe",
+              "value": {
+                "id": 11309,
+                "paramId": 18629
+              }
+            },
+            {
+              "name": "Gradient",
+              "value": {
+                "id": 11310,
+                "paramId": 18630
+              }
+            },
+            {
+              "name": "Graffiti",
+              "value": {
+                "id": 11311,
+                "paramId": 18631
+              }
+            },
+            {
+              "name": "Dreamlike",
+              "value": {
+                "id": 11312,
+                "paramId": 18632
+              }
+            },
+            {
+              "name": "Joyful",
+              "value": {
+                "id": 11313,
+                "paramId": 18633
+              }
+            },
+            {
+              "name": "Smudge",
+              "value": {
+                "id": 11314,
+                "paramId": 18634
+              }
+            },
+            {
+              "name": "Rubik's Cube",
+              "value": {
+                "id": 11315,
+                "paramId": 18635
+              }
+            },
+            {
+              "name": "Interlaced",
+              "value": {
+                "id": 11316,
+                "paramId": 18636
+              }
+            },
+            {
+              "name": "Swing",
+              "value": {
+                "id": 11317,
+                "paramId": 18637
+              }
+            },
+            {
+              "name": "Pumpkin Spice",
+              "value": {
+                "id": 34303,
+                "paramId": 46544
+              }
+            },
+            {
+              "name": "Christmas",
+              "value": {
+                "id": 11318,
+                "paramId": 18638
+              }
+            },
+            {
+              "name": "Halloween",
+              "value": {
+                "id": 11319,
+                "paramId": 18639
+              }
+            },
+            {
+              "name": "Christmas Bell",
+              "value": {
+                "id": 11320,
+                "paramId": 18640
+              }
+            },
+            {
+              "name": "Candy Cane",
+              "value": {
+                "id": 11321,
+                "paramId": 18641
+              }
+            },
+            {
+              "name": "Valentine's Day",
+              "value": {
+                "id": 11322,
+                "paramId": 18642
+              }
+            },
+            {
+              "name": "Heartbeat",
+              "value": {
+                "id": 11323,
+                "paramId": 18643
+              }
+            },
+            {
+              "name": "Saint Patrick's Day",
+              "value": {
+                "id": 11324,
+                "paramId": 18644
+              }
+            },
+            {
+              "name": "Easter Egg",
+              "value": {
+                "id": 11325,
+                "paramId": 18645
+              }
+            },
+            {
+              "name": "Ghost",
+              "value": {
+                "id": 11326,
+                "paramId": 18646
+              }
+            },
+            {
+              "name": "Classic Christmas",
+              "value": {
+                "id": 34477,
+                "paramId": 46718
+              }
+            },
+            {
+              "name": "Mother's Hug",
+              "value": {
+                "id": 29873,
+                "paramId": 41588
+              }
+            },
+            {
+              "name": "Christmas Baubles",
+              "value": {
+                "id": 26298,
+                "paramId": 36972
+              }
+            },
+            {
+              "name": "Christmas Eve",
+              "value": {
+                "id": 26299,
+                "paramId": 36973
+              }
+            },
+            {
+              "name": "Candy Cane B",
+              "value": {
+                "id": 26300,
+                "paramId": 36974
+              }
+            },
+            {
+              "name": "Santa Hat",
+              "value": {
+                "id": 26301,
+                "paramId": 36975
+              }
+            },
+            {
+              "name": "Christmas Stripe",
+              "value": {
+                "id": 26302,
+                "paramId": 36976
+              }
+            },
+            {
+              "name": "Christmas Stripe B",
+              "value": {
+                "id": 26303,
+                "paramId": 36977
+              }
+            },
+            {
+              "name": "Christmas Stripe C",
+              "value": {
+                "id": 26304,
+                "paramId": 36978
+              }
+            },
+            {
+              "name": "Christmas Stripe D",
+              "value": {
+                "id": 26305,
+                "paramId": 36979
+              }
+            },
+            {
+              "name": "Christmas Gift",
+              "value": {
+                "id": 26306,
+                "paramId": 36980
+              }
+            },
+            {
+              "name": "Christmas Wreath",
+              "value": {
+                "id": 26307,
+                "paramId": 36981
+              }
+            },
+            {
+              "name": "Snow House",
+              "value": {
+                "id": 26308,
+                "paramId": 36982
+              }
+            },
+            {
+              "name": "Christmas Tree",
+              "value": {
+                "id": 26309,
+                "paramId": 36983
+              }
+            },
+            {
+              "name": "Gingerbread Man",
+              "value": {
+                "id": 26310,
+                "paramId": 36984
+              }
+            },
+            {
+              "name": "Christmas Stocking",
+              "value": {
+                "id": 26311,
+                "paramId": 36985
+              }
+            },
+            {
+              "name": "Santa Claus",
+              "value": {
+                "id": 26312,
+                "paramId": 36986
+              }
+            },
+            {
+              "name": "Grim Graveyard",
+              "value": {
+                "id": 26313,
+                "paramId": 36987
+              }
+            },
+            {
+              "name": "Poison",
+              "value": {
+                "id": 26314,
+                "paramId": 36988
+              }
+            },
+            {
+              "name": "Lightning Bats",
+              "value": {
+                "id": 26315,
+                "paramId": 36989
+              }
+            },
+            {
+              "name": "Halloween Witches",
+              "value": {
+                "id": 26316,
+                "paramId": 36990
+              }
+            },
+            {
+              "name": "Thanksgiving",
+              "value": {
+                "id": 26317,
+                "paramId": 36991
+              }
+            },
+            {
+              "name": "Healing",
+              "value": {
+                "id": 11327,
+                "paramId": 18647
+              }
+            },
+            {
+              "name": "Starry Sky",
+              "value": {
+                "id": 11328,
+                "paramId": 18648
+              }
+            },
+            {
+              "name": "Accompany",
+              "value": {
+                "id": 11329,
+                "paramId": 18649
+              }
+            },
+            {
+              "name": "Dreamland",
+              "value": {
+                "id": 11330,
+                "paramId": 18650
+              }
+            },
+            {
+              "name": "Night",
+              "value": {
+                "id": 11331,
+                "paramId": 18651
+              }
+            },
+            {
+              "name": "Mysterious",
+              "value": {
+                "id": 11332,
+                "paramId": 18652
+              }
+            },
+            {
+              "name": "Soothing",
+              "value": {
+                "id": 11333,
+                "paramId": 18653
+              }
+            },
+            {
+              "name": "Earth",
+              "value": {
+                "id": 11334,
+                "paramId": 18654
+              }
+            },
+            {
+              "name": "Mars",
+              "value": {
+                "id": 11335,
+                "paramId": 18655
+              }
+            },
+            {
+              "name": "Venus",
+              "value": {
+                "id": 11336,
+                "paramId": 18656
+              }
+            },
+            {
+              "name": "Uranus",
+              "value": {
+                "id": 11337,
+                "paramId": 18657
+              }
+            },
+            {
+              "name": "Jupiter",
+              "value": {
+                "id": 11338,
+                "paramId": 18658
+              }
+            },
+            {
+              "name": "Milky Way",
+              "value": {
+                "id": 11339,
+                "paramId": 18659
+              }
+            },
+            {
+              "name": "Flash",
+              "value": {
+                "id": 22185,
+                "paramId": 32673
+              }
+            },
+            {
+              "name": "Gary",
+              "value": {
+                "id": 22186,
+                "paramId": 32674
+              }
+            },
+            {
+              "name": "Judy",
+              "value": {
+                "id": 22187,
+                "paramId": 32675
+              }
+            },
+            {
+              "name": "Nick",
+              "value": {
+                "id": 22188,
+                "paramId": 32676
+              }
+            },
+            {
+              "name": "ZDP Duo",
+              "value": {
+                "id": 22189,
+                "paramId": 32677
+              }
+            },
+            {
+              "name": "ZDP Trio",
+              "value": {
+                "id": 22190,
+                "paramId": 32678
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

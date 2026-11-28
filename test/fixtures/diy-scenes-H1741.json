@@ -1,0 +1,15 @@
+{
+  "requestId": "fx-H1741-diy-scenes",
+  "msg": "success",
+  "code": 200,
+  "payload": {
+    "sku": "H1741",
+    "device": "AA:BB:CC:DD:EE:FF:00:04",
+    "capabilities": [
+      {
+        "type": "devices.capabilities.dynamic_scene",
+        "instance": "diyScene"
+      }
+    ]
+  }
+}

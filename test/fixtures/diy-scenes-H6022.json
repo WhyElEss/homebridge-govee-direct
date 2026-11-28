@@ -1,0 +1,15 @@
+{
+  "requestId": "fx-H6022-diy-scenes",
+  "msg": "success",
+  "code": 200,
+  "payload": {
+    "sku": "H6022",
+    "device": "AA:BB:CC:DD:EE:FF:00:03",
+    "capabilities": [
+      {
+        "type": "devices.capabilities.dynamic_scene",
+        "instance": "diyScene"
+      }
+    ]
+  }
+}

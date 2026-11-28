@@ -1,0 +1,461 @@
+{
+  "requestId": "fx-H600B-scenes",
+  "msg": "success",
+  "code": 200,
+  "payload": {
+    "sku": "H600B",
+    "device": "AA:BB:CC:DD:EE:FF:00:05",
+    "capabilities": [
+      {
+        "type": "devices.capabilities.dynamic_scene",
+        "instance": "lightScene",
+        "parameters": {
+          "dataType": "ENUM",
+          "options": [
+            {
+              "name": "Dusk",
+              "value": {
+                "paramId": 1234,
+                "id": 1172
+              }
+            },
+            {
+              "name": "Sunset Glow",
+              "value": {
+                "paramId": 1235,
+                "id": 1173
+              }
+            },
+            {
+              "name": "Starry Sky",
+              "value": {
+                "paramId": 1236,
+                "id": 1174
+              }
+            },
+            {
+              "name": "Forest",
+              "value": {
+                "paramId": 1237,
+                "id": 1175
+              }
+            },
+            {
+              "name": "River",
+              "value": {
+                "paramId": 1238,
+                "id": 1176
+              }
+            },
+            {
+              "name": "Desert",
+              "value": {
+                "paramId": 1239,
+                "id": 1177
+              }
+            },
+            {
+              "name": "Flower Field",
+              "value": {
+                "paramId": 3274,
+                "id": 3124
+              }
+            },
+            {
+              "name": "Aurora",
+              "value": {
+                "paramId": 3275,
+                "id": 3125
+              }
+            },
+            {
+              "name": "Rainbow",
+              "value": {
+                "paramId": 3276,
+                "id": 3126
+              }
+            },
+            {
+              "name": "Karst Cave",
+              "value": {
+                "paramId": 3277,
+                "id": 3127
+              }
+            },
+            {
+              "name": "Fire",
+              "value": {
+                "paramId": 3278,
+                "id": 3128
+              }
+            },
+            {
+              "name": "Cloudy",
+              "value": {
+                "paramId": 46509,
+                "id": 34270
+              }
+            },
+            {
+              "name": "Cloudy Day",
+              "value": {
+                "paramId": 46510,
+                "id": 34271
+              }
+            },
+            {
+              "name": "Thunderstorm",
+              "value": {
+                "paramId": 46511,
+                "id": 34272
+              }
+            },
+            {
+              "name": "Snowing",
+              "value": {
+                "paramId": 46512,
+                "id": 34273
+              }
+            },
+            {
+              "name": "Floating Mist",
+              "value": {
+                "paramId": 46513,
+                "id": 34274
+              }
+            },
+            {
+              "name": "Windy Day",
+              "value": {
+                "paramId": 46514,
+                "id": 34275
+              }
+            },
+            {
+              "name": "Clear Sky",
+              "value": {
+                "paramId": 46515,
+                "id": 34276
+              }
+            },
+            {
+              "name": "Christmas",
+              "value": {
+                "paramId": 1240,
+                "id": 1178
+              }
+            },
+            {
+              "name": "Halloween",
+              "value": {
+                "paramId": 1241,
+                "id": 1179
+              }
+            },
+            {
+              "name": "Valentine's Day",
+              "value": {
+                "paramId": 1242,
+                "id": 1180
+              }
+            },
+            {
+              "name": "Mother's Day",
+              "value": {
+                "paramId": 1243,
+                "id": 1181
+              }
+            },
+            {
+              "name": "Father's Day",
+              "value": {
+                "paramId": 1244,
+                "id": 1182
+              }
+            },
+            {
+              "name": "Thanksgiving",
+              "value": {
+                "paramId": 1245,
+                "id": 1183
+              }
+            },
+            {
+              "name": "Carnival",
+              "value": {
+                "paramId": 3279,
+                "id": 3129
+              }
+            },
+            {
+              "name": "Candlelight",
+              "value": {
+                "paramId": 3280,
+                "id": 3130
+              }
+            },
+            {
+              "name": "Party",
+              "value": {
+                "paramId": 3281,
+                "id": 3131
+              }
+            },
+            {
+              "name": "Dance Party",
+              "value": {
+                "paramId": 3282,
+                "id": 3132
+              }
+            },
+            {
+              "name": "Study",
+              "value": {
+                "paramId": 1246,
+                "id": 1184
+              }
+            },
+            {
+              "name": "Business",
+              "value": {
+                "paramId": 1247,
+                "id": 1185
+              }
+            },
+            {
+              "name": "Reading",
+              "value": {
+                "paramId": 1248,
+                "id": 1186
+              }
+            },
+            {
+              "name": "Movie",
+              "value": {
+                "paramId": 1249,
+                "id": 1187
+              }
+            },
+            {
+              "name": "Game",
+              "value": {
+                "paramId": 1250,
+                "id": 1188
+              }
+            },
+            {
+              "name": "Night Light",
+              "value": {
+                "paramId": 1251,
+                "id": 1189
+              }
+            },
+            {
+              "name": "Morning",
+              "value": {
+                "paramId": 3283,
+                "id": 3133
+              }
+            },
+            {
+              "name": "Cartoon",
+              "value": {
+                "paramId": 3284,
+                "id": 3134
+              }
+            },
+            {
+              "name": "Technology",
+              "value": {
+                "paramId": 3285,
+                "id": 3135
+              }
+            },
+            {
+              "name": "Candy",
+              "value": {
+                "paramId": 3286,
+                "id": 3136
+              }
+            },
+            {
+              "name": "White Light",
+              "value": {
+                "paramId": 25319,
+                "id": 10825
+              }
+            },
+            {
+              "name": "Sweet",
+              "value": {
+                "paramId": 1252,
+                "id": 1190
+              }
+            },
+            {
+              "name": "Enthusiastic",
+              "value": {
+                "paramId": 1254,
+                "id": 1192
+              }
+            },
+            {
+              "name": "Warm",
+              "value": {
+                "paramId": 1255,
+                "id": 1193
+              }
+            },
+            {
+              "name": "Profound",
+              "value": {
+                "paramId": 1256,
+                "id": 1194
+              }
+            },
+            {
+              "name": "Quiet",
+              "value": {
+                "paramId": 1257,
+                "id": 1195
+              }
+            },
+            {
+              "name": "Longing",
+              "value": {
+                "paramId": 1258,
+                "id": 1196
+              }
+            },
+            {
+              "name": "Happy",
+              "value": {
+                "paramId": 3287,
+                "id": 3137
+              }
+            },
+            {
+              "name": "Romantic",
+              "value": {
+                "paramId": 3288,
+                "id": 3138
+              }
+            },
+            {
+              "name": "Awaken",
+              "value": {
+                "paramId": 1259,
+                "id": 1197
+              }
+            },
+            {
+              "name": "Relax",
+              "value": {
+                "paramId": 1260,
+                "id": 1198
+              }
+            },
+            {
+              "name": "Meditation",
+              "value": {
+                "paramId": 1261,
+                "id": 1199
+              }
+            },
+            {
+              "name": "Healing",
+              "value": {
+                "paramId": 1262,
+                "id": 1200
+              }
+            },
+            {
+              "name": "Asleep",
+              "value": {
+                "paramId": 1263,
+                "id": 1201
+              }
+            },
+            {
+              "name": "Dreamland",
+              "value": {
+                "paramId": 1264,
+                "id": 1202
+              }
+            },
+            {
+              "name": "Care",
+              "value": {
+                "paramId": 3289,
+                "id": 3139
+              }
+            },
+            {
+              "name": "Mild",
+              "value": {
+                "paramId": 3290,
+                "id": 3140
+              }
+            },
+            {
+              "name": "Cards Game",
+              "value": {
+                "paramId": 3291,
+                "id": 3141
+              }
+            },
+            {
+              "name": "Adventure Game",
+              "value": {
+                "paramId": 3292,
+                "id": 3142
+              }
+            },
+            {
+              "name": "Puzzle Game",
+              "value": {
+                "paramId": 3293,
+                "id": 3143
+              }
+            },
+            {
+              "name": "Racing Game",
+              "value": {
+                "paramId": 3294,
+                "id": 3144
+              }
+            },
+            {
+              "name": "Fighting Game",
+              "value": {
+                "paramId": 3295,
+                "id": 3145
+              }
+            },
+            {
+              "name": "Shooting Game",
+              "value": {
+                "paramId": 3296,
+                "id": 3146
+              }
+            },
+            {
+              "name": "Rivalry",
+              "value": {
+                "paramId": 3297,
+                "id": 3147
+              }
+            },
+            {
+              "name": "Sports Game",
+              "value": {
+                "paramId": 3298,
+                "id": 3148
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

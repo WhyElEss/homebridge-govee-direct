@@ -1,0 +1,9 @@
+{
+  "requestId": "fx-H1162-scenes",
+  "msg": "devices not support this instance",
+  "code": 400,
+  "payload": {
+    "sku": "H1162",
+    "device": "AA:BB:CC:DD:EE:FF:00:07"
+  }
+}

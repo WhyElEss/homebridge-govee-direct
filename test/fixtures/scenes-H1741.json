@@ -1,0 +1,573 @@
+{
+  "requestId": "fx-H1741-scenes",
+  "msg": "success",
+  "code": 200,
+  "payload": {
+    "sku": "H1741",
+    "device": "AA:BB:CC:DD:EE:FF:00:04",
+    "capabilities": [
+      {
+        "type": "devices.capabilities.dynamic_scene",
+        "instance": "lightScene",
+        "parameters": {
+          "dataType": "ENUM",
+          "options": [
+            {
+              "name": "Cloudy",
+              "value": {
+                "id": 34224,
+                "paramId": 46467
+              }
+            },
+            {
+              "name": "Cloudy Day",
+              "value": {
+                "id": 34225,
+                "paramId": 46468
+              }
+            },
+            {
+              "name": "Rain",
+              "value": {
+                "id": 34226,
+                "paramId": 46469
+              }
+            },
+            {
+              "name": "Snowing",
+              "value": {
+                "id": 34227,
+                "paramId": 46470
+              }
+            },
+            {
+              "name": "Thick Fog",
+              "value": {
+                "id": 34228,
+                "paramId": 46471
+              }
+            },
+            {
+              "name": "Windy Day",
+              "value": {
+                "id": 34229,
+                "paramId": 46472
+              }
+            },
+            {
+              "name": "Forest",
+              "value": {
+                "id": 26831,
+                "paramId": 37859
+              }
+            },
+            {
+              "name": "Lightning",
+              "value": {
+                "id": 26832,
+                "paramId": 37860
+              }
+            },
+            {
+              "name": "Starry Sky",
+              "value": {
+                "id": 26833,
+                "paramId": 37861
+              }
+            },
+            {
+              "name": "Spring",
+              "value": {
+                "id": 26834,
+                "paramId": 37862
+              }
+            },
+            {
+              "name": "Summer",
+              "value": {
+                "id": 26835,
+                "paramId": 37863
+              }
+            },
+            {
+              "name": "Fall",
+              "value": {
+                "id": 26836,
+                "paramId": 37864
+              }
+            },
+            {
+              "name": "Winter",
+              "value": {
+                "id": 26837,
+                "paramId": 37865
+              }
+            },
+            {
+              "name": "Fire",
+              "value": {
+                "id": 26838,
+                "paramId": 37866
+              }
+            },
+            {
+              "name": "Wave",
+              "value": {
+                "id": 26839,
+                "paramId": 37867
+              }
+            },
+            {
+              "name": "Deep sea",
+              "value": {
+                "id": 26840,
+                "paramId": 37868
+              }
+            },
+            {
+              "name": "Karst Cave",
+              "value": {
+                "id": 26841,
+                "paramId": 37869
+              }
+            },
+            {
+              "name": "Glacier",
+              "value": {
+                "id": 26842,
+                "paramId": 37870
+              }
+            },
+            {
+              "name": "Gobi Desert",
+              "value": {
+                "id": 26843,
+                "paramId": 37871
+              }
+            },
+            {
+              "name": "Moonlight",
+              "value": {
+                "id": 26844,
+                "paramId": 37872
+              }
+            },
+            {
+              "name": "Flower Field",
+              "value": {
+                "id": 26845,
+                "paramId": 37873
+              }
+            },
+            {
+              "name": "Downpour",
+              "value": {
+                "id": 26846,
+                "paramId": 37874
+              }
+            },
+            {
+              "name": "Sunny-A",
+              "value": {
+                "id": 26847,
+                "paramId": 37875
+              }
+            },
+            {
+              "name": "Sunny-B",
+              "value": {
+                "id": 26847,
+                "paramId": 46473
+              }
+            },
+            {
+              "name": "Meteor",
+              "value": {
+                "id": 26848,
+                "paramId": 37876
+              }
+            },
+            {
+              "name": "Tree shadow",
+              "value": {
+                "id": 26849,
+                "paramId": 37877
+              }
+            },
+            {
+              "name": "Cherry blossoms",
+              "value": {
+                "id": 26850,
+                "paramId": 37878
+              }
+            },
+            {
+              "name": "Stream",
+              "value": {
+                "id": 26851,
+                "paramId": 37879
+              }
+            },
+            {
+              "name": "Rainbow",
+              "value": {
+                "id": 26852,
+                "paramId": 37880
+              }
+            },
+            {
+              "name": "Snow flake",
+              "value": {
+                "id": 26853,
+                "paramId": 37881
+              }
+            },
+            {
+              "name": "Gradient",
+              "value": {
+                "id": 26854,
+                "paramId": 37882
+              }
+            },
+            {
+              "name": "Universe",
+              "value": {
+                "id": 26855,
+                "paramId": 37883
+              }
+            },
+            {
+              "name": "Daybreak",
+              "value": {
+                "id": 26856,
+                "paramId": 37884
+              }
+            },
+            {
+              "name": "Aurora",
+              "value": {
+                "id": 26857,
+                "paramId": 37885
+              }
+            },
+            {
+              "name": "Christmas",
+              "value": {
+                "id": 26858,
+                "paramId": 37886
+              }
+            },
+            {
+              "name": "Halloween",
+              "value": {
+                "id": 26859,
+                "paramId": 37887
+              }
+            },
+            {
+              "name": "Carnival",
+              "value": {
+                "id": 26860,
+                "paramId": 37888
+              }
+            },
+            {
+              "name": "Easter",
+              "value": {
+                "id": 26861,
+                "paramId": 37889
+              }
+            },
+            {
+              "name": "Fireworks",
+              "value": {
+                "id": 26862,
+                "paramId": 37890
+              }
+            },
+            {
+              "name": "Party",
+              "value": {
+                "id": 26863,
+                "paramId": 37891
+              }
+            },
+            {
+              "name": "Dance Party",
+              "value": {
+                "id": 26864,
+                "paramId": 37892
+              }
+            },
+            {
+              "name": "Mother's Day",
+              "value": {
+                "id": 26865,
+                "paramId": 37893
+              }
+            },
+            {
+              "name": "Father's Day",
+              "value": {
+                "id": 26866,
+                "paramId": 37894
+              }
+            },
+            {
+              "name": "Daze",
+              "value": {
+                "id": 26880,
+                "paramId": 37908
+              }
+            },
+            {
+              "name": "Sports",
+              "value": {
+                "id": 26881,
+                "paramId": 37909
+              }
+            },
+            {
+              "name": "Meditation",
+              "value": {
+                "id": 26882,
+                "paramId": 37910
+              }
+            },
+            {
+              "name": "White Light",
+              "value": {
+                "id": 26867,
+                "paramId": 37895
+              }
+            },
+            {
+              "name": "Reading",
+              "value": {
+                "id": 26868,
+                "paramId": 37896
+              }
+            },
+            {
+              "name": "Illumination",
+              "value": {
+                "id": 26869,
+                "paramId": 37897
+              }
+            },
+            {
+              "name": "Morning",
+              "value": {
+                "id": 26870,
+                "paramId": 37898
+              }
+            },
+            {
+              "name": "Afternoon",
+              "value": {
+                "id": 26871,
+                "paramId": 37899
+              }
+            },
+            {
+              "name": "Night",
+              "value": {
+                "id": 26872,
+                "paramId": 37900
+              }
+            },
+            {
+              "name": "Sunshine",
+              "value": {
+                "id": 26873,
+                "paramId": 37901
+              }
+            },
+            {
+              "name": "Sky",
+              "value": {
+                "id": 26874,
+                "paramId": 37902
+              }
+            },
+            {
+              "name": "Dreamland",
+              "value": {
+                "id": 26875,
+                "paramId": 37903
+              }
+            },
+            {
+              "name": "Breeze",
+              "value": {
+                "id": 26876,
+                "paramId": 37904
+              }
+            },
+            {
+              "name": "Sleep",
+              "value": {
+                "id": 26877,
+                "paramId": 37905
+              }
+            },
+            {
+              "name": "Twilight",
+              "value": {
+                "id": 26878,
+                "paramId": 37906
+              }
+            },
+            {
+              "name": "Fight",
+              "value": {
+                "id": 26879,
+                "paramId": 37907
+              }
+            },
+            {
+              "name": "Quiet",
+              "value": {
+                "id": 26883,
+                "paramId": 37911
+              }
+            },
+            {
+              "name": "Heartbeat",
+              "value": {
+                "id": 26884,
+                "paramId": 37912
+              }
+            },
+            {
+              "name": "Rush",
+              "value": {
+                "id": 26885,
+                "paramId": 37913
+              }
+            },
+            {
+              "name": "Light",
+              "value": {
+                "id": 26886,
+                "paramId": 37914
+              }
+            },
+            {
+              "name": "Happy",
+              "value": {
+                "id": 26887,
+                "paramId": 37915
+              }
+            },
+            {
+              "name": "Energetic",
+              "value": {
+                "id": 26888,
+                "paramId": 37916
+              }
+            },
+            {
+              "name": "Warm",
+              "value": {
+                "id": 26889,
+                "paramId": 37917
+              }
+            },
+            {
+              "name": "Soothing",
+              "value": {
+                "id": 26890,
+                "paramId": 37918
+              }
+            },
+            {
+              "name": "Romantic",
+              "value": {
+                "id": 26891,
+                "paramId": 37919
+              }
+            },
+            {
+              "name": "Meditation",
+              "value": {
+                "id": 26892,
+                "paramId": 37920
+              }
+            },
+            {
+              "name": "Mild",
+              "value": {
+                "id": 26893,
+                "paramId": 37921
+              }
+            },
+            {
+              "name": "Tension",
+              "value": {
+                "id": 26894,
+                "paramId": 37922
+              }
+            },
+            {
+              "name": "Unspoken Love",
+              "value": {
+                "id": 26895,
+                "paramId": 37923
+              }
+            },
+            {
+              "name": "Crazy",
+              "value": {
+                "id": 26896,
+                "paramId": 37924
+              }
+            },
+            {
+              "name": "Fascination",
+              "value": {
+                "id": 26897,
+                "paramId": 37925
+              }
+            },
+            {
+              "name": "Cheerful",
+              "value": {
+                "id": 26898,
+                "paramId": 37926
+              }
+            },
+            {
+              "name": "Release",
+              "value": {
+                "id": 26899,
+                "paramId": 37927
+              }
+            },
+            {
+              "name": "Excited",
+              "value": {
+                "id": 26900,
+                "paramId": 37928
+              }
+            },
+            {
+              "name": "Enthusiastic",
+              "value": {
+                "id": 26901,
+                "paramId": 37929
+              }
+            },
+            {
+              "name": "Sweet",
+              "value": {
+                "id": 26902,
+                "paramId": 37930
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

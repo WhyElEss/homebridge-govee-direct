@@ -4,7 +4,8 @@ A Homebridge dynamic platform plugin that drives Govee lights and humidifiers
 through Govee's official [Developer Platform API](https://developer.govee.com/)
 directly. It needs no MQTT broker and no bridge process in between.
 
-> **Status: in development.** Nothing here is installable yet. The plugin is
+> **Status: in development.** v0.1.0 installs and starts, but does not
+> discover or control any device yet. The plugin is
 > the successor of
 > [homebridge-govee-gv2mqtt](https://github.com/WhyElEss/homebridge-govee-gv2mqtt),
 > which depends on the [govee2mqtt](https://github.com/wez/govee2mqtt) bridge.
@@ -43,8 +44,26 @@ capabilities, but they have not been tested.
 
 ## Configuration
 
-The platform name in `config.json` is `GoveeDirect`. Configuration options
-will be documented here once the plugin runs.
+```json
+{
+  "platform": "GoveeDirect",
+  "name": "Govee Direct",
+  "apiKey": "<your Govee API key>"
+}
+```
+
+| Option | Required | Meaning |
+| --- | --- | --- |
+| `platform` | yes | Always `GoveeDirect`. |
+| `name` | yes | The name shown in the Homebridge log. |
+| `apiKey` | to start | Your Govee Developer API key, applied for in the Govee Home app under *Settings → Apply for API Key*. Without it the plugin logs `No Govee API key configured; the plugin is not starting.` and does nothing. |
+
+Generating a new API key disables every older key on the account at once
+(Govee changelog, policy in force from 2026-05-15). Put the new key into
+every program that uses the old one, straight after generating it.
+
+The plugin does not discover or control devices yet; this section grows as
+it does.
 
 ## License
 

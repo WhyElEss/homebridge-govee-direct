@@ -96,3 +96,25 @@ and the [Verified Plugins requirements](https://github.com/homebridge/plugins/wi
 - The plugin catches and logs its own errors, and does not start unless it is
   configured.
 - Installed as a git dependency; not published to npm.
+
+**Implemented in v0.1.0 (2026-11-27).**
+
+- `tsconfig.json`, `eslint.config.js`, `.gitignore`, `.npmignore`, `LICENSE`
+  and `.github/workflows/build.yml` are the template's files, unchanged
+  (template commit `7ce4f8d`). The package is ESM (`"type": "module"`), as
+  in the template.
+- Dropped from the template: the `homebridge-lib` dependency. The template
+  uses it only for Eve custom services, and its own comment marks that as
+  needed only for services HomeKit does not support. Also dropped:
+  `nodemon` and `ts-node`, which serve only its `watch` script.
+- Added: a `prepare` script (`npm run build`). npm runs it when it installs
+  a git dependency, so the container compiles the plugin on install. The
+  predecessor relies on the same mechanism.
+- `"private": true` stays. The template says to remove it only before
+  publishing, and this package is not published.
+- Verified on the Pi in throwaway containers (`node:22-alpine` v22.23.5,
+  `node:24-alpine` v24.22.3, `node:26-alpine` v26.13.1): `npm install`,
+  `npm run lint` and `npm run build` exit 0. Homebridge 2.5.0 then loads
+  the plugin with `--network none`. Without `apiKey` it logs "No Govee API
+  key configured; the plugin is not starting."; with a key it starts.
+  There were no errors or warnings.

@@ -1,0 +1,23 @@
+{
+  "pluginAlias": "GoveeDirect",
+  "pluginType": "platform",
+  "singular": true,
+  "strictValidation": false,
+  "schema": {
+    "type": "object",
+    "required": ["name"],
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "default": "Govee Direct"
+      },
+      "apiKey": {
+        "title": "Govee API key",
+        "type": "string",
+        "description": "Applied for in the Govee Home app under Settings, Apply for API Key. Generating a new key disables every older key on the account at once."
+      }
+    }
+  }
+}

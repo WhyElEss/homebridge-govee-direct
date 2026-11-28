@@ -1,0 +1,43 @@
+{
+  "name": "homebridge-govee-direct",
+  "displayName": "Govee Direct",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Govee lights and humidifiers in HomeKit over Govee's official Developer Platform API, with no MQTT broker or bridge process in between.",
+  "author": "Yuri Stanislavski",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/WhyElEss/homebridge-govee-direct#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WhyElEss/homebridge-govee-direct.git"
+  },
+  "bugs": {
+    "url": "https://github.com/WhyElEss/homebridge-govee-direct/issues"
+  },
+  "keywords": [
+    "homebridge-plugin",
+    "supports-hap",
+    "govee"
+  ],
+  "main": "dist/index.js",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || ^26.0.0",
+    "homebridge": "^1.8.0 || ^2.0.0"
+  },
+  "scripts": {
+    "build": "rimraf ./dist && tsc",
+    "lint": "eslint . --max-warnings=0",
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run lint && npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.2.0",
+    "eslint": "^10.9.0",
+    "homebridge": "^2.4.0",
+    "rimraf": "^6.1.3",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.67.0"
+  }
+}

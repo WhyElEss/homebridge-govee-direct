@@ -366,3 +366,60 @@ and a colour temperature command sets it back. This is the rule
 - Any change to `POST_CONTROL_POLL_MS` or to `optimisticCacheMs` is a
   separate decision for the owner, because it changes how the lamps are
   handled.
+
+## ADR-10: Measured on every model (2026-11-28 and 2026-11-29)
+
+**Method.** The same as ADR-9: one control, then `/device/state` read
+about once a second until the new value has held for 6 s, or for 25 s.
+Every read logged the whole state, so any other change would show. Each
+device was put back to its prior state at the end, and the end state was
+read back and matched the start. The Homebridge log shows no HomeKit writes
+to these devices during the runs, except the one H6052 run marked below.
+
+- **2026-11-29 09:00–09:03 EST.** All lamps were off at the start, and
+  nobody was using them. The six lamps ran in parallel, two series of
+  seven commands each: power off/on, brightness 30/80, colour temperature
+  3000/5000 K, red. Adaptive Lighting was active in HomeKit on both
+  H600B.
+- **2026-11-28 21:59–22:02 EST.** The H7140 ran alone, two series of
+  seven commands: power, mist level, night light on/off, night-light
+  brightness and colour.
+
+"After the response" counts from the moment the control request
+returned. With six devices at once, the control request itself took up
+to 1.4 s.
+
+| Model | Device | Commands | State shows it after the response | Later reads contradict it |
+| --- | --- | --- | --- | --- |
+| H1741 | Table Lamp | 14 | 1.08–2.00 s | never |
+| H1741 | Reading Lamp | 14 | 1.14–1.81 s | never |
+| H600B | Candle Left | 14 | 1.11–1.80 s | never |
+| H600B | Candle Right | 14 | 1.20–1.82 s | never |
+| H6022 | Lava Lamp | 14 | 1.09–2.00 s | never |
+| H6052 | Aura Lamp | 14 | 1.17–3.70 s, one never | never |
+| H7140 | Smart Humidifier Lite | 14 | 1.06–4.53 s | never |
+
+**H6052 exceptions.**
+
+- *Red, first series.* For 25 s no read showed red: the state stayed at
+  5000 K, `colorRgb` 16777215. Red first appeared in the read after the
+  next command (power off, 2.5 s after it). Whether the lamp itself was
+  red during those 25 s was not observed.
+- *3000 K, second series.* This command showed after 3.70 s.
+- *Colour temperature.* Whenever the H6052 is in colour-temperature mode,
+  it reports `colorRgb` 16777215. In the start state it reported
+  9000 K / 16777215.
+- *The 2026-11-28 run.* A person used the H6052 from the Home app during
+  that run (21:57:48–21:59:25, in the log). That run is not counted.
+
+**H7140 exception.** One control request took 3.79 s. Its value showed
+4.53 s after the response.
+
+**What it means (not yet acted on).**
+
+- On six of the seven devices, every command showed within 2.0 s of the
+  response.
+- The H6052 once kept an older colour in its state for more than 25 s.
+  A read in that time would have reported the old colour.
+- Any change to `POST_CONTROL_POLL_MS` or `optimisticCacheMs` is the
+  owner's decision.

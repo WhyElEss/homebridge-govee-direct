@@ -423,3 +423,39 @@ to 1.4 s.
   A read in that time would have reported the old colour.
 - Any change to `POST_CONTROL_POLL_MS` or `optimisticCacheMs` is the
   owner's decision.
+
+## ADR-11: Switching Adaptive Lighting off removes it from HomeKit (v0.3.1, 2026-11-30)
+
+**Observed.** On 2026-11-30, `adaptiveLighting` was set to `false` for the
+H6022 and the child bridge was restarted. HAP (`GET /accessories`) still
+listed the three Adaptive Lighting characteristics on its Lightbulb
+(`SupportedCharacteristicValueTransitionConfiguration`,
+`CharacteristicValueTransitionControl`,
+`CharacteristicValueActiveTransitionCount`). The H6052, configured with
+`false` from the start, had none.
+
+**Cause** (HAP-NodeJS 2.3.0, `dist/lib`):
+
+- `AdaptiveLightingController.configureServices()` adds the three
+  characteristics to the Lightbulb with `getCharacteristic()`.
+- `Accessory.serialize()` stores them as ordinary characteristics of the
+  service, and `Service.deserialize()` restores them on the next start,
+  whether or not a controller is configured.
+- Only `handleControllerRemoved()` removes them, and it is called from
+  `Accessory.removeController()`, which needs a configured controller.
+- v0.3.0 configured the controller only when `adaptiveLighting` was true and
+  did nothing otherwise.
+
+**Decision.** When `adaptiveLighting` is false, `LightAccessory` removes
+these three characteristics from the Lightbulb if they are present.
+HAP-NodeJS raises the configuration number when the accessory database
+changes (`AccessoryInfo.js`), so the Home app reads the accessory again.
+The unused controller entry that `Accessory.serialize()` keeps for an
+unconfigured controller stays in the cache; it is not exposed to HomeKit,
+and a later `adaptiveLighting: true` configures the controller as before.
+
+**Tests.** A platform test builds the lamp with Adaptive Lighting, restores
+it from the serialized cache with `adaptiveLighting: false`, and checks that
+the three characteristics are gone and Color Temperature stays. Without the
+change this test fails. 110 tests pass on Node 22.23.5, 24.22.3 and
+26.13.1; lint is clean.

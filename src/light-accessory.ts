@@ -101,6 +101,23 @@ export class LightAccessory {
             this.device.noteAdaptiveLightingConfigured();
           }
         });
+    } else {
+      // The controller adds these three characteristics to the Lightbulb
+      // (AdaptiveLightingController.configureServices), and the accessory
+      // cache keeps them as ordinary characteristics of the service. Only
+      // removeController() of a configured controller takes them away
+      // (handleControllerRemoved), so after Adaptive Lighting is switched off
+      // in config they would come back from the cache with nothing serving
+      // them, and Home would still offer Adaptive Lighting for the lamp.
+      for (const type of [
+        Characteristic.SupportedCharacteristicValueTransitionConfiguration,
+        Characteristic.CharacteristicValueTransitionControl,
+        Characteristic.CharacteristicValueActiveTransitionCount,
+      ]) {
+        if (this.service.testCharacteristic(type)) {
+          this.service.removeCharacteristic(this.service.getCharacteristic(type));
+        }
+      }
     }
 
     // The end of a hub burst (see GoveeDevice.setBrightness). Sent as an

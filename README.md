@@ -154,7 +154,7 @@ Per device:
 | --- | --- | --- |
 | `name`, `deviceId` | — | The accessory name, and the Govee device id, with or without colons. |
 | `enabled` | `true` | `false` keeps the device out of HomeKit without deleting its entry. |
-| `adaptiveLighting` | `true` | Adaptive Lighting on the Lightbulb. |
+| `adaptiveLighting` | `true` | Adaptive Lighting on the Lightbulb. Set to `false`, it also disappears from the Home app after a restart. |
 | `enableEffects` | `true` | The Effects accessory. |
 | `visibleEffects` | all | Set on the settings page; `[]` means only "Normal Light". |
 | `minMireds`, `maxMireds` | `111`, `500` | Colour temperature range shown in HomeKit. |
@@ -168,7 +168,7 @@ every program that uses the old one, straight after generating it.
 
 ## Tests
 
-`npm test` builds and runs 109 tests with `node --test`. They use the real
+`npm test` builds and runs 110 tests with `node --test`. They use the real
 HAP-NodeJS and anonymised responses captured from the devices above
 (`test/fixtures`). No test touches the network.
 

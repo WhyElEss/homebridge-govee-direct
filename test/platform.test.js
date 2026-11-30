@@ -214,6 +214,39 @@ test('when the list cannot be read at startup, a cached device still works and n
   second.shutdown();
 });
 
+test('switching Adaptive Lighting off in config removes its characteristics restored from the cache', async (t) => {
+  const AL_TYPES = [
+    hap.Characteristic.SupportedCharacteristicValueTransitionConfiguration,
+    hap.Characteristic.CharacteristicValueTransitionControl,
+    hap.Characteristic.CharacteristicValueActiveTransitionCount,
+  ];
+  const lightbulb = (platform) => [...platform.registered.values()]
+    .find((a) => a.displayName === 'Lava Lamp').getService(hap.Service.Lightbulb);
+  const account = { devices: allDevices() };
+
+  const first = makePlatform(t, { apiKey: 'k', devices: [lavaConfig] }, { account });
+  await flush();
+  for (const type of AL_TYPES) {
+    assert.ok(lightbulb(first).testCharacteristic(type), `${type.name} is there while Adaptive Lighting is on`);
+  }
+  first.shutdown();
+  const cached = fromCache([...first.registered.values()]);
+  for (const type of AL_TYPES) {
+    assert.ok(cached.find((a) => a.displayName === 'Lava Lamp').getService(hap.Service.Lightbulb).testCharacteristic(type),
+      `${type.name} comes back from the cache`);
+  }
+  t.mock.timers.reset();
+
+  const second = makePlatform(t, { apiKey: 'k', devices: [{ ...lavaConfig, adaptiveLighting: false }] },
+    { account, cached, dir: first.dir });
+  await flush();
+  for (const type of AL_TYPES) {
+    assert.ok(!lightbulb(second).testCharacteristic(type), `${type.name} is gone once Adaptive Lighting is off`);
+  }
+  assert.ok(lightbulb(second).testCharacteristic(hap.Characteristic.ColorTemperature), 'the colour temperature stays');
+  second.shutdown();
+});
+
 test('cached accessories of devices no longer in config are pruned after the first good list', async (t) => {
   const account = { devices: allDevices() };
   const first = makePlatform(t, { apiKey: 'k', devices: [lavaConfig, { name: 'Aura', deviceId: AURA }] }, { account });

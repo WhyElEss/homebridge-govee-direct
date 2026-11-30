@@ -678,6 +678,9 @@ reach).** Estimated from the code, not counted:
 
 - The Adaptive Lighting figure assumes six lamps lit 16 hours a day with
   about 100 steps each: steps under 5 mired are skipped.
+  *Corrected in ADR-16:* the curve stands still at night and around midday,
+  and the lamps are lit mostly in the evening, so the real figure is far
+  lower.
 - Total: about 3 500 a day at most.
 - The only daily limit anyone documents is 10 000 a day, and it is for the
   old developer API (govee.readme.io); this API documents none (ADR-3).
@@ -687,3 +690,49 @@ reach).** Estimated from the code, not counted:
 **Tests.** Three new tests: the bridge announcing availability, a nudge
 dropped on offline, and the platform answering *No Response* and asking
 again. 121 pass on Node 22.23.5, 24.22.3 and 26.13.1; lint is clean.
+
+## ADR-16: Every Adaptive Lighting change is sent; the 5 mired threshold is gone (v0.3.4, 2026-11-30, owner's decision)
+
+**Before.** An Adaptive Lighting step was skipped while it was less than
+5 mired from the last temperature sent. The threshold came from
+homebridge-govee-gv2mqtt (commit 27701f9, 2026-07-15). It had two reasons:
+
+- a step that small was called imperceptible, which nobody measured;
+- fewer commands in Govee's cloud gave a button press fewer to race. That
+  race was govee2mqtt's late settling, which the Platform API does not show
+  (ADR-14).
+
+The lamp lagged behind the curve by up to 4 mired. Where the curve is
+nearly flat that lasted hours: around midday it moves 1 to 4 mired an hour.
+
+**Now.** A step is skipped only when its value is the one already sent.
+HAP-NodeJS calls the ColorTemperature SET handler every `updateInterval`
+(60 s, from the controller) whether or not the value moved
+(`AdaptiveLightingController.scheduleNextUpdate`), so sending every call
+would cost three requests a minute on a curve that stands still.
+
+**Request load, counted.** The curves Home stored on 2026-11-30
+(`persist/ControllerStorage.0ED5359DB02B.json`, three distinct curves, one
+of them shared by four lamps) were run minute by minute through HAP's own
+formula, at brightness 100. Each step costs three requests (ADR-15).
+
+| Per lamp | Steps with the 5 mired threshold | Changes, all sent now |
+| --- | --- | --- |
+| Lit all day, range 153-370 mired | 66 | 327 |
+| Lit all day, Aura's range 111-500 mired | 95 | 474 |
+| Lit 16:47-23:00, range 153-370 mired | about 25 | about 116 |
+
+- With range 153-370 the curve stands at 370 mired from about 19:30 to
+  07:00 and at 201-205 mired from 11:00 to 15:00. It moves from 07:00 to
+  10:30 and from 15:00 to 19:30.
+- On 2026-11-30 the sunset automation lit three lamps at 16:47. That
+  evening costs about 1 050 Adaptive Lighting requests, against about 225
+  with the threshold.
+- Six lamps lit around the clock would cost about 6 000 a day. ADR-15's
+  "about 1 800 at most" was a ceiling, not a count.
+- Both are far from the one documented daily limit (10 000, old API,
+  ADR-3). The per-minute limits (ADR-7) allow several requests a second.
+
+**Tests.** One new test: a 1 mired step is sent with its read, and the same
+value again sends nothing and reads nothing. It fails against v0.3.3.
+122 pass on Node 22.23.5, 24.22.3 and 26.13.1; lint is clean.

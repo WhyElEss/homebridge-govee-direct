@@ -735,6 +735,34 @@ test('an Adaptive Lighting nudge still reaches a lamp that is on', async (t) => 
   assert.strictEqual(homekit.held.ColorTemperature, 400);
 });
 
+test('every Adaptive Lighting change is sent, however small, and an unchanged value is not', async (t) => {
+  const bridge = new MockBridge();
+  t.after(() => bridge.stop());
+  const device = new GoveeDevice(bridge, deviceConfig(), 10000, silentLog);
+  await litLampSwitchedOffAtItsButton(bridge, device, t);
+  bridge.lampState.state = 'ON';
+
+  device.setColorTemperature(400, true);
+  await settle(5300);
+  let before = bridge.published.length;
+  let requests = bridge.stateRequests;
+
+  // A one-mired step, as the curve makes in the evening (ADR-16).
+  device.setColorTemperature(401, true);
+  await settle(5300);
+  assert.deepStrictEqual(bridge.published.slice(before), [{ state: 'ON', color_temp: 401 }]);
+  assert.strictEqual(bridge.stateRequests, requests + 1);
+
+  // HAP calls again a minute later with the same value: nothing goes to Govee.
+  before = bridge.published.length;
+  requests = bridge.stateRequests;
+  device.setColorTemperature(401, true);
+  await settle(5300);
+  t.mock.timers.reset();
+  assert.deepStrictEqual(bridge.published.slice(before), []);
+  assert.strictEqual(bridge.stateRequests, requests, 'not even a read');
+});
+
 test('an Adaptive Lighting nudge tells HomeKit its temperature once, not the old one in between', async (t) => {
   const bridge = new MockBridge();
   t.after(() => bridge.stop());

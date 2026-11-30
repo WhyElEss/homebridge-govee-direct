@@ -73,15 +73,6 @@ interface DiscoveryConfigMessage {
 const AL_PUBLISH_DELAY_MS = 5000;
 
 /**
- * Minimum change in mireds since the last color_temp we actually sent for
- * an AL nudge to be worth publishing at all. AL drifts a few mireds a
- * minute; a sub-5-mired step is imperceptible, and every skipped command is
- * one less thing sitting in Govee's cloud pipeline for a physical button
- * press to race against.
- */
-const AL_MIN_NUDGE_DELTA_MIREDS = 5;
-
-/**
  * How long to wait for gv2mqtt's answer to the state request that precedes
  * every Adaptive Lighting nudge (see askThenNudge). gv2mqtt answers with one
  * Platform API call, about a second; with no answer the nudge is skipped and
@@ -495,7 +486,7 @@ export class GoveeDevice extends EventEmitter {
   private publish(payload: Record<string, unknown>): void {
     if (typeof payload.color_temp === 'number') {
       // Remember the last color temperature actually sent to the device, so
-      // deferred AL nudges can skip re-sending an imperceptible change.
+      // a deferred AL nudge that carries the same value is not sent again.
       this.lastSentMireds = payload.color_temp;
     }
     // Stamped as the command goes out, not when the device confirms it: a
@@ -1068,17 +1059,14 @@ export class GoveeDevice extends EventEmitter {
         );
         return;
       }
-      if (
-        this.lastSentMireds >= 0 &&
-        Math.abs(this.state.mireds - this.lastSentMireds) < AL_MIN_NUDGE_DELTA_MIREDS
-      ) {
-        // Imperceptible drift since the last color_temp we actually sent;
-        // skip the command entirely. The fewer commands sit in Govee's
-        // cloud pipeline, the fewer chances a physical button press has
-        // to race one of them.
+      if (this.state.mireds === this.lastSentMireds) {
+        // HAP calls the ColorTemperature SET handler every updateInterval
+        // (60 s) whether or not the value moved - for hours at night and
+        // midday the curve stands still. Every change is sent, however
+        // small, so the lamp follows the curve without lagging behind it
+        // (docs/ADR.md, ADR-16).
         this.log.debug(
-          `[${this.config.name}] Skipping Adaptive Lighting nudge - ` +
-            `${this.state.mireds} mireds is within ${AL_MIN_NUDGE_DELTA_MIREDS} of last-sent ${this.lastSentMireds}`,
+          `[${this.config.name}] Skipping Adaptive Lighting nudge - ${this.state.mireds} mireds already sent`,
         );
         return;
       }

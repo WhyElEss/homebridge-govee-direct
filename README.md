@@ -184,7 +184,7 @@ every program that uses the old one, straight after generating it.
 
 ## Tests
 
-`npm test` builds and runs 121 tests with `node --test`. They use the real
+`npm test` builds and runs 122 tests with `node --test`. They use the real
 HAP-NodeJS and anonymised responses captured from the devices above
 (`test/fixtures`). No test touches the network.
 

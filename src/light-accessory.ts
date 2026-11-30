@@ -3,6 +3,36 @@ import type { GoveeDirectPlatform } from './platform.js';
 import { GoveeDevice, type GoveeDeviceState } from './govee-device.js';
 
 /**
+ * "No Response" for a light Govee reports offline (docs/ADR.md, ADR-15), the way the
+ * humidifier does it: reads and HomeKit writes fail with SERVICE_COMMUNICATION_FAILURE.
+ * It has to be the handlers: HAP-NodeJS never pushes an error set with updateValue, and an
+ * onGet handler takes precedence over it (Characteristic.updateValue, documentation).
+ */
+export function onlineGuard(platform: GoveeDirectPlatform, device: GoveeDevice) {
+  const failure = () => new platform.api.hap.HapStatusError(platform.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+  const assertWritable = (what: string) => {
+    if (!device.isOnline) {
+      device.refusedWhileOffline(what);
+      throw failure();
+    }
+  };
+  return {
+    read: <T>(value: () => T) => () => {
+      if (!device.isOnline) {
+        throw failure();
+      }
+      return value();
+    },
+    write: (what: string, apply: (value: unknown) => void) => (value: unknown) => {
+      device.heard(what, value);
+      assertWritable(what);
+      apply(value);
+    },
+    assertWritable,
+  };
+}
+
+/**
  * Lightbulb accessory: On/Off, Brightness, Hue/Saturation, Color Temperature
  * and (optionally) Adaptive Lighting for a single physical Govee device.
  */
@@ -25,42 +55,40 @@ export class LightAccessory {
     this.service = accessory.getService(Svc.Lightbulb) ?? accessory.addService(Svc.Lightbulb, device.config.name);
     this.service.setCharacteristic(Characteristic.Name, device.config.name);
 
+    const online = onlineGuard(this.platform, device);
+
     this.service
       .getCharacteristic(Characteristic.On)
-      .onGet(() => this.device.getState().isOn)
-      .onSet((value) => {
-        this.device.heard('On', value);
+      .onGet(online.read(() => this.device.getState().isOn))
+      .onSet(online.write('On', (value) => {
         this.device.setOn(value as boolean, 'lightbulb');
-      });
+      }));
 
     this.service
       .getCharacteristic(Characteristic.Brightness)
-      .onGet(() => this.device.getState().brightness)
-      .onSet((value) => {
-        this.device.heard('Brightness', value);
+      .onGet(online.read(() => this.device.getState().brightness))
+      .onSet(online.write('Brightness', (value) => {
         this.device.setBrightness(value as number);
-      });
+      }));
 
     this.service
       .getCharacteristic(Characteristic.Hue)
-      .onGet(() => this.shownHueSat(this.device.getState()).hue)
-      .onSet((value) => {
-        this.device.heard('Hue', value);
+      .onGet(online.read(() => this.shownHueSat(this.device.getState()).hue))
+      .onSet(online.write('Hue', (value) => {
         this.device.setHue(value as number);
-      });
+      }));
 
     this.service
       .getCharacteristic(Characteristic.Saturation)
-      .onGet(() => this.shownHueSat(this.device.getState()).saturation)
-      .onSet((value) => {
-        this.device.heard('Saturation', value);
+      .onGet(online.read(() => this.shownHueSat(this.device.getState()).saturation))
+      .onSet(online.write('Saturation', (value) => {
         this.device.setSaturation(value as number);
-      });
+      }));
 
     this.service
       .getCharacteristic(Characteristic.ColorTemperature)
       .setProps({ minValue: device.config.minMireds, maxValue: device.config.maxMireds })
-      .onGet(() => this.device.getState().mireds)
+      .onGet(online.read(() => this.device.getState().mireds))
       // AdaptiveLightingController invokes this SET handler directly (with
       // `{ controller, omitEventUpdate }` as the context argument) for its
       // periodic nudges - and keeps doing so even while the light is off.
@@ -72,6 +100,9 @@ export class LightAccessory {
           typeof context === 'object' && context !== null && 'controller' in context;
         if (!fromAdaptiveLighting) {
           this.device.heard('ColorTemperature', value);
+          // The controller's own steps go on while offline: each one asks Govee
+          // first, and that read is how the lamp is seen online again.
+          online.assertWritable('ColorTemperature');
         }
         this.device.setColorTemperature(value as number, fromAdaptiveLighting);
       });

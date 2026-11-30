@@ -25,6 +25,7 @@ const DEVICE_ID = 'TESTDEVICE';
 const STATE_TOPIC = `gv2mqtt/light/${DEVICE_ID}/state`;
 const COMMAND_TOPIC = `gv2mqtt/light/${DEVICE_ID}/command`;
 const REQUEST_STATE_TOPIC = `gv2mqtt/${DEVICE_ID}/request-platform-data`;
+const AVAILABILITY_TOPIC = `gv2mqtt/light/${DEVICE_ID}/availability`;
 
 const REPORT_DELAY_MS = 60;
 
@@ -49,6 +50,7 @@ function deviceConfig() {
     stateTopic: STATE_TOPIC,
     commandTopic: COMMAND_TOPIC,
     requestStateTopic: REQUEST_STATE_TOPIC,
+    availabilityTopic: AVAILABILITY_TOPIC,
     discoveryConfigTopic: `homeassistant/light/gv2mqtt-${DEVICE_ID}/config`,
   };
 }
@@ -777,6 +779,26 @@ test('a redundant Active from the Effects accessory still sends nothing', async 
   t.mock.timers.reset();
 
   assert.deepStrictEqual(bridge.published.slice(before), []);
+});
+
+test('a nudge whose read finds the lamp offline is dropped at once, without the no-answer warning', async (t) => {
+  const bridge = new MockBridge();
+  t.after(() => bridge.stop());
+  const warnings = [];
+  const device = new GoveeDevice(bridge, deviceConfig(), 10000, { ...silentLog, warn: (m) => warnings.push(m) });
+  await litLampSwitchedOffAtItsButton(bridge, device, t);
+  bridge.answersStateRequests = false;
+  const before = bridge.published.length;
+
+  device.setColorTemperature(400, true);
+  await settle(5300); // the nudge has asked
+  bridge.emit('message', AVAILABILITY_TOPIC, Buffer.from('offline'));
+  assert.strictEqual(device.isOnline, false);
+  await settle(10100); // past the no-answer timeout
+  t.mock.timers.reset();
+
+  assert.deepStrictEqual(bridge.published.slice(before), []);
+  assert.deepStrictEqual(warnings, []);
 });
 
 test('an Adaptive Lighting nudge with no answer to its question is not sent', async (t) => {

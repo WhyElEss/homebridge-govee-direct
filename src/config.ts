@@ -114,6 +114,8 @@ export interface ResolvedDeviceConfig {
   commandTopic: string;
   /** gv2mqtt's "Request Platform API State" button: poll Govee now and publish the state. */
   requestStateTopic: string;
+  /** "online" / "offline" from DirectBridge when Govee's online flag changes (ADR-15). */
+  availabilityTopic: string;
   discoveryConfigTopic: string;
 }
 
@@ -161,6 +163,7 @@ export function resolveDeviceConfig(device: DeviceConfig, api?: ApiDevice): Reso
     commandTopic: `${topicPrefix}/${device.deviceId}/command`,
     // Outside the light prefix: gv2mqtt routes it as "gv2mqtt/:id/request-platform-data".
     requestStateTopic: `gv2mqtt/${device.deviceId}/request-platform-data`,
+    availabilityTopic: `${topicPrefix}/${device.deviceId}/availability`,
     // gv2mqtt's Home Assistant MQTT discovery config topic for this device's
     // light entity; its "effect_list" field is the real per-device scene/
     // music/DIY effect list fetched from Govee's own API. See GoveeDevice.

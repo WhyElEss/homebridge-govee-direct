@@ -2,6 +2,7 @@ import type { PlatformAccessory, Service } from 'homebridge';
 import type { GoveeDirectPlatform } from './platform.js';
 import { GoveeDevice } from './govee-device.js';
 import { effectDisplayName } from './effects.js';
+import { onlineGuard } from './light-accessory.js';
 import { encodeDisplayOrder } from './tlv.js';
 
 /**
@@ -109,21 +110,21 @@ export class EffectsAccessory {
       Characteristic.SleepDiscoveryMode.ALWAYS_DISCOVERABLE,
     );
 
+    const online = onlineGuard(this.platform, device);
+
     this.service
       .getCharacteristic(Characteristic.Active)
-      .onGet(() => (this.device.getState().isOn ? 1 : 0))
-      .onSet((value) => {
-        this.device.heard('Effects Active', value);
+      .onGet(online.read(() => (this.device.getState().isOn ? 1 : 0)))
+      .onSet(online.write('Effects Active', (value) => {
         this.device.setOn(!!value, 'tv');
-      });
+      }));
 
     this.service
       .getCharacteristic(Characteristic.ActiveIdentifier)
-      .onGet(() => this.device.getState().effectIndex)
-      .onSet((value) => {
-        this.device.heard('Effects ActiveIdentifier', value);
+      .onGet(online.read(() => this.device.getState().effectIndex))
+      .onSet(online.write('Effects ActiveIdentifier', (value) => {
         this.device.setEffectIndex(value as number);
-      });
+      }));
 
     this.syncInputs(device.getState().effectNames);
 

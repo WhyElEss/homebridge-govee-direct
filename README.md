@@ -105,7 +105,10 @@ device:
 
 A lamp switched with its own button shows the change in HomeKit at the next
 of these reads. While Govee reports a device offline, its state is not used:
-Govee's documentation calls it historical data.
+Govee's documentation calls it historical data. HomeKit then shows the light
+and its Effects accessory as *No Response*. A tap sends nothing, but it does
+make the plugin read the state at once, so the next tap works as soon as
+Govee sees the lamp again.
 
 The account's device list is read at startup and every 10 minutes. A
 device's effect list is read at startup, again when its entry in that list
@@ -181,7 +184,7 @@ every program that uses the old one, straight after generating it.
 
 ## Tests
 
-`npm test` builds and runs 118 tests with `node --test`. They use the real
+`npm test` builds and runs 121 tests with `node --test`. They use the real
 HAP-NodeJS and anonymised responses captured from the devices above
 (`test/fixtures`). No test touches the network.
 

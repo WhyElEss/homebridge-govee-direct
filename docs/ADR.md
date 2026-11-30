@@ -635,3 +635,55 @@ later one on our side.
 Rewritten: the out-of-band-off test now checks that a later "on" is believed
 and nothing is sent back. 118 tests pass on Node 22.23.5, 24.22.3 and
 26.13.1; lint is clean.
+
+## ADR-15: A light Govee reports offline is *No Response* in HomeKit (v0.3.3, 2026-11-30)
+
+**Before.** While `online` was false, DirectBridge reported nothing for a
+light. HomeKit kept showing its last state, and a nudge waiting for that read
+timed out after 10 s with a warning; five such warnings appeared in the log
+of 2026-11-28/29. The humidifier already showed *No Response*.
+
+**Now.**
+
+- *DirectBridge.* It announces `online` / `offline` on the light's
+  availability channel whenever Govee's flag changes, ahead of any state. A
+  device that lists no `online` capability counts as online.
+- *Reads and HomeKit writes.* While the light is offline, the Lightbulb's
+  and the Effects accessory's handlers answer SERVICE_COMMUNICATION_FAILURE.
+  It has to be the handlers: HAP-NodeJS never pushes an error set with
+  `updateValue`, and an `onGet` takes precedence over it
+  (`Characteristic.updateValue`, HAP-NodeJS 2.3.1 documentation). In tests,
+  HAP rejects such a request with the bare status code -70402.
+- *A refused write* sends nothing, because Govee answers "Device is offline"
+  (measured 2026-11-27, H1162). It asks for a state read at once instead, so
+  the next tap works as soon as Govee sees the lamp. Otherwise that would
+  wait for the next scheduled read, up to 15 minutes.
+- *Adaptive Lighting.* The controller's own steps go on, and each one still
+  asks first; that read is how the lamp is seen online again. A step whose
+  read finds the lamp offline is dropped at once, with an info line instead
+  of the 10 s warning.
+- *Not changed.* The Alert switch is a switch of the plugin's own and stays
+  usable.
+
+**Request load (asked by the owner: count requests only if a limit is in
+reach).** Estimated from the code, not counted:
+
+| Source | Requests a day |
+| --- | --- |
+| State reads every 15 minutes, 7 devices | 672 |
+| Device list every 10 minutes | 144 |
+| Effect lists | about 12 |
+| Adaptive Lighting step on a lit lamp (one read, one control, one read 5 s later) | about 1 800 at most |
+| Owner's own commands (the govee2mqtt-era measurement of ADR-3) | about 250 controls plus their reads |
+
+- The Adaptive Lighting figure assumes six lamps lit 16 hours a day with
+  about 100 steps each: steps under 5 mired are skipped.
+- Total: about 3 500 a day at most.
+- The only daily limit anyone documents is 10 000 a day, and it is for the
+  old developer API (govee.readme.io); this API documents none (ADR-3).
+- The per-minute and per-device limits are enforced in the client.
+- So no counter was added.
+
+**Tests.** Three new tests: the bridge announcing availability, a nudge
+dropped on offline, and the platform answering *No Response* and asking
+again. 121 pass on Node 22.23.5, 24.22.3 and 26.13.1; lint is clean.

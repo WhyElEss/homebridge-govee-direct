@@ -278,6 +278,7 @@ export class GoveeDirectPlatform implements DynamicPlatformPlugin {
         command: resolved.commandTopic,
         requestState: resolved.requestStateTopic,
         discovery: resolved.discoveryConfigTopic,
+        availability: resolved.availabilityTopic,
       });
       runtime.lightLink.start(this.runtimes.size * POLL_STAGGER_MS);
     }

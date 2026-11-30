@@ -203,6 +203,15 @@ abstract class DeviceLink {
   protected abstract report(states: CapabilityState[]): void;
 }
 
+export interface LightTopics {
+  state: string;
+  command: string;
+  requestState: string;
+  discovery: string;
+  /** Optional: "online" / "offline" when Govee's online flag changes. */
+  availability?: string;
+}
+
 export class LightLink extends DeviceLink {
   private activeScene: string | null = null;
   private sceneCaps: Capability[] = [];
@@ -210,10 +219,12 @@ export class LightLink extends DeviceLink {
   private pendingCommand: LightCommand | null = null;
   /** Online as last logged, so a change is logged once. */
   private loggedOnline: boolean | undefined;
+  /** Online as last announced on the availability channel; the HomeKit layer starts out online. */
+  private announcedOnline = true;
 
   constructor(
     api: GoveeClient, bus: LocalBus, device: GoveeDevice, id: string, name: string, log: Logging, options: BridgeOptions,
-    private readonly topics: { state: string; command: string; requestState: string; discovery: string },
+    private readonly topics: LightTopics,
   ) {
     super(api, bus, device, id, name, log, options);
   }
@@ -339,7 +350,13 @@ export class LightLink extends DeviceLink {
       }
       this.loggedOnline = this.online;
     }
-    if (this.online === false) {
+    // No `online` capability counts as online, as Govee's documentation describes no other case.
+    const online = this.online !== false;
+    if (online !== this.announcedOnline && this.topics.availability) {
+      this.announcedOnline = online;
+      this.bus.report(this.topics.availability, online ? 'online' : 'offline');
+    }
+    if (!online) {
       return;
     }
     const v = stateValues(states);
@@ -477,8 +494,7 @@ export class DirectBridge {
     });
   }
 
-  addLight(device: GoveeDevice, id: string, name: string,
-    topics: { state: string; command: string; requestState: string; discovery: string }): LightLink {
+  addLight(device: GoveeDevice, id: string, name: string, topics: LightTopics): LightLink {
     const link = new LightLink(this.api, this.bus, device, id, name, this.log, this.options, topics);
     this.links.push(link);
     return link;

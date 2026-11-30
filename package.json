@@ -2,7 +2,7 @@
   "name": "homebridge-govee-direct",
   "displayName": "Govee Direct",
   "type": "module",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "Govee lights and humidifiers in HomeKit over Govee's official Developer Platform API, with no MQTT broker or bridge process in between.",
   "author": "Yuri Stanislavski",

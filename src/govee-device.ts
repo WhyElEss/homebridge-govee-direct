@@ -273,6 +273,8 @@ export class GoveeDevice extends EventEmitter {
   private effectsAreReal = false;
   /** Govee SKU from gv2mqtt's discovery config (or the accessory cache); null until known. */
   private modelName: string | null = null;
+  /** Govee's own online flag, from DirectBridge's availability channel (ADR-15). */
+  private online = true;
 
   constructor(
     private readonly client: Bus,
@@ -308,6 +310,8 @@ export class GoveeDevice extends EventEmitter {
         this.settleAlStateCheck();
       } else if (topic === config.discoveryConfigTopic) {
         this.handleDiscoveryConfig(payload.toString());
+      } else if (config.availabilityTopic && topic === config.availabilityTopic) {
+        this.handleAvailability(payload.toString().trim() === 'online');
       }
     });
 
@@ -318,6 +322,34 @@ export class GoveeDevice extends EventEmitter {
 
   getState(): GoveeDeviceState {
     return { ...this.state };
+  }
+
+  /** False while Govee reports the device offline; HomeKit then shows it as not responding. */
+  get isOnline(): boolean {
+    return this.online;
+  }
+
+  /**
+   * A HomeKit write that met an offline device: nothing is sent (Govee answers "Device is
+   * offline", measured 2026-11-27), but the state is read now, so the next tap works as soon
+   * as Govee sees the device again rather than after the next scheduled read.
+   */
+  refusedWhileOffline(what: string): void {
+    this.log.info(`[${this.config.name}] Govee reports the device offline; ${what} not sent`);
+    this.client.publish(this.config.requestStateTopic, 'PRESS');
+  }
+
+  private handleAvailability(online: boolean): void {
+    if (online === this.online) {
+      return;
+    }
+    this.online = online;
+    if (!online && this.alStateCheck) {
+      // The read this nudge was waiting for found the lamp offline: no state will follow.
+      this.cancelAlStateCheck();
+      this.log.info(`[${this.config.name}] Govee reports the lamp offline; Adaptive Lighting nudge not sent`);
+    }
+    this.emit('change', this.getState());
   }
 
   /** Looks up (assigning on first use) the stable 1-based identifier for an effect name. */

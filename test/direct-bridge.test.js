@@ -53,6 +53,7 @@ const lampTopics = (id) => ({
   command: `gv2mqtt/light/${id}/command`,
   requestState: `gv2mqtt/${id}/request-platform-data`,
   discovery: `homeassistant/light/gv2mqtt-${id}/config`,
+  availability: `gv2mqtt/light/${id}/availability`,
 });
 
 function lamp(t, sku = 'H6022', options) {
@@ -150,11 +151,29 @@ test('reports: colour temperature form when colorTemperatureK is set, RGB form w
     { state: 'ON', color_mode: 'color_temp', brightness: 100, color_temp: 370, effect: null });
 });
 
-test('no state report while Govee says the device is offline', async (t) => {
+test('no state report while Govee says the device is offline, only the availability', async (t) => {
   const { bus, topics, reports } = lamp(t, 'H6022', { online: false });
   bus.publish(topics.requestState, 'PRESS');
   await flush();
-  assert.equal(reports.length, 0);
+  assert.deepEqual(reports, [[topics.availability, 'offline']]);
+});
+
+test('availability is announced when it changes, ahead of the state', async (t) => {
+  const s = { online: false };
+  const { bus, topics, reports } = lamp(t, 'H6022', {
+    editState: (state) => {
+      state.payload.capabilities.find((c) => c.instance === 'online').state.value = s.online;
+    },
+  });
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  s.online = true;
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  assert.deepEqual(reports.map(([topic, payload]) => (topic === topics.availability ? payload : topic)),
+    ['offline', 'online', topics.state]);
 });
 
 test('effect names: scene options and Music: modes, sorted by lower-case name', () => {

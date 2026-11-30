@@ -53,7 +53,11 @@ function makePlatform(t, platformConfig, { account, cached = [], dir = fs.mkdtem
     }
     const sku = JSON.parse(init.body).payload.sku;
     if (url.endsWith('/device/state')) {
-      return { body: fixture(`state-${sku}`) };
+      const state = fixture(`state-${sku}`);
+      if (account.offline) {
+        state.payload.capabilities.find((c) => c.instance === 'online').state.value = false;
+      }
+      return { body: state };
     }
     if (url.endsWith('/device/scenes')) {
       return { body: fixture(`scenes-${sku}`) };
@@ -262,6 +266,34 @@ test('the colour temperature range is the device\'s own, and Hue/Saturation repr
   const expected = hap.ColorUtils.colorTemperatureToHueAndSaturation(370);
   assert.equal(bulb.getCharacteristic(hap.Characteristic.Hue).value, expected.hue);
   assert.equal(bulb.getCharacteristic(hap.Characteristic.Saturation).value, expected.saturation);
+  shutdown();
+});
+
+test('a light Govee reports offline is No Response in HomeKit, and a write asks Govee again', async (t) => {
+  const account = { devices: allDevices(), offline: true };
+  const { registered, fetch, shutdown } = makePlatform(t, { apiKey: 'k', devices: [lavaConfig] }, { account });
+  await flush();
+  t.mock.timers.tick(15_000); // the first state read: offline
+  await flush();
+  const lamp = (name) => [...registered.values()].find((a) => a.displayName === name);
+  const on = lamp('Lava Lamp').getService(hap.Service.Lightbulb).getCharacteristic(hap.Characteristic.On);
+  const active = lamp('Lava Lamp Effects').getService(hap.Service.Television).getCharacteristic(hap.Characteristic.Active);
+  // HAP-NodeJS rejects these requests with the bare status code.
+  const failure = (err) => err === hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE;
+
+  await assert.rejects(on.handleGetRequest(), failure);
+  await assert.rejects(active.handleGetRequest(), failure);
+  const reads = () => fetch.calls.filter((c) => c.url.endsWith('/device/state')).length;
+  const readsBefore = reads();
+  await assert.rejects(on.handleSetRequest(true), failure);
+  await flush();
+  assert.equal(fetch.calls.filter((c) => c.url.endsWith('/device/control')).length, 0, 'nothing is sent to an offline lamp');
+  assert.equal(reads(), readsBefore + 1, 'the refused write asks Govee for the state');
+
+  account.offline = false;
+  await assert.rejects(on.handleSetRequest(true), failure); // still offline as far as we know; this asks again
+  await flush();
+  assert.equal(await on.handleGetRequest(), true, 'online again: the state read answers');
   shutdown();
 });
 

@@ -459,3 +459,20 @@ it from the serialized cache with `adaptiveLighting: false`, and checks that
 the three characteristics are gone and Color Temperature stays. Without the
 change this test fails. 110 tests pass on Node 22.23.5, 24.22.3 and
 26.13.1; lint is clean.
+
+## ADR-12: Tests run on the Homebridge version in use (2026-11-30)
+
+**Decision.** The dev dependencies follow the Homebridge that runs the
+plugin: `homebridge` `^2.5.1` and `@homebridge/hap-nodejs` `^2.3.1`, the
+version Homebridge 2.5.1 depends on (its `package.json`). The earlier
+records name the versions they were measured or tested on, and stay as
+they are.
+
+**Why.** On 2026-11-30 the Homebridge container on the Pi was moved to the
+image of that day. Its start set `homebridge` to 2.5.1 in the storage
+directory, so the plugin now runs on Homebridge 2.5.1 with HAP-NodeJS 2.3.1,
+while the lockfile still tested on 2.5.0 and 2.3.0.
+
+**Tests.** With the new lockfile, `npm ci`, lint and all 110 tests pass on
+Node 22.23.5, 24.22.3 and 26.13.1. The `engines` range
+(`homebridge ^1.8.0 || ^2.0.0`) is unchanged.

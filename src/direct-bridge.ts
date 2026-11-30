@@ -38,7 +38,7 @@ export interface BridgeOptions {
   postControlPollMs?: number;
 }
 
-interface LightCommand {
+export interface LightCommand {
   state?: string;
   brightness?: number;
   color_temp?: number;
@@ -97,10 +97,41 @@ export function effectNames(device: GoveeDevice, sceneCaps: readonly Capability[
   return names.filter((n, i) => i === 0 || n !== names[i - 1]);
 }
 
+/**
+ * Folds a newer light command into one still waiting in the queue, so that only the
+ * latest intent is carried out once the device's turn comes (docs/ADR.md, ADR-13). The
+ * result is what the two would leave behind if sent one after the other: OFF replaces
+ * everything and is replaced by any ON; an effect drops a pending colour or colour
+ * temperature, and either of those drops a pending effect; a colour drops a pending
+ * colour temperature and the other way round.
+ */
+export function mergeLightCommands(older: LightCommand, newer: LightCommand): LightCommand {
+  if (newer.state === 'OFF' || older.state === 'OFF') {
+    return { ...newer };
+  }
+  const merged: LightCommand = { ...older, ...newer };
+  if (typeof newer.effect === 'string') {
+    delete merged.color;
+    delete merged.color_temp;
+  }
+  if (newer.color || typeof newer.color_temp === 'number') {
+    delete merged.effect;
+  }
+  if (newer.color) {
+    delete merged.color_temp;
+  }
+  if (typeof newer.color_temp === 'number') {
+    delete merged.color;
+  }
+  return merged;
+}
+
 /** Shared by lights and humidifiers: serial commands, polling, reporting. */
 abstract class DeviceLink {
   protected online: boolean | undefined;
   private queue: Promise<void> = Promise.resolve();
+  /** A state read is waiting in the queue; a second request is answered by that one. */
+  private pollQueued = false;
   private postControlTimer?: NodeJS.Timeout;
   private pollTimer?: NodeJS.Timeout;
 
@@ -157,7 +188,12 @@ abstract class DeviceLink {
   }
 
   poll(): void {
+    if (this.pollQueued) {
+      return;
+    }
+    this.pollQueued = true;
     this.enqueue('state poll', async () => {
+      this.pollQueued = false;
       const states = await this.api.getState(this.ref);
       this.online = isOnline(states);
       this.report(states);
@@ -170,6 +206,10 @@ abstract class DeviceLink {
 export class LightLink extends DeviceLink {
   private activeScene: string | null = null;
   private sceneCaps: Capability[] = [];
+  /** The light command waiting for its turn in the queue; newer ones are merged into it. */
+  private pendingCommand: LightCommand | null = null;
+  /** Online as last logged, so a change is logged once. */
+  private loggedOnline: boolean | undefined;
 
   constructor(
     api: GoveeClient, bus: LocalBus, device: GoveeDevice, id: string, name: string, log: Logging, options: BridgeOptions,
@@ -187,7 +227,17 @@ export class LightLink extends DeviceLink {
         this.log.warn(`[${this.name}] ignoring an unparseable light command: ${payload}`);
         return true;
       }
-      this.enqueue('light command', () => this.execute(command));
+      if (this.pendingCommand) {
+        // Still waiting behind an earlier request: only the latest intent is carried out.
+        this.pendingCommand = mergeLightCommands(this.pendingCommand, command);
+        return true;
+      }
+      this.pendingCommand = command;
+      this.enqueue('light command', () => {
+        const next = this.pendingCommand ?? {};
+        this.pendingCommand = null;
+        return this.execute(next);
+      });
       return true;
     }
     if (topic === this.topics.requestState) {
@@ -281,11 +331,24 @@ export class LightLink extends DeviceLink {
   }
 
   protected report(states: CapabilityState[]): void {
+    if (this.online !== this.loggedOnline) {
+      if (this.online === false) {
+        this.log.info(`[${this.name}] Govee reports the device offline; its state is historical and is not used`);
+      } else if (this.loggedOnline === false) {
+        this.log.info(`[${this.name}] Govee reports the device online again`);
+      }
+      this.loggedOnline = this.online;
+    }
     if (this.online === false) {
-      this.log.debug(`[${this.name}] Govee reports the device offline; its state is historical and is not used`);
       return;
     }
     const v = stateValues(states);
+    if (typeof v.get('powerSwitch') !== 'number') {
+      // An empty value means "does not support query" (Govee, Get Device State); reading
+      // it as 0 would show a lit lamp as off.
+      this.log.debug(`[${this.name}] the state carries no power value; not reported`);
+      return;
+    }
     const num = (instance: string) => (typeof v.get(instance) === 'number' ? v.get(instance) as number : 0);
     let message: Record<string, unknown>;
     if (num('powerSwitch') === 0) {

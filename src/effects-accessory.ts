@@ -88,7 +88,7 @@ export class EffectsAccessory {
     accessory
       .getService(Svc.AccessoryInformation)!
       .setCharacteristic(Characteristic.Manufacturer, 'Govee')
-      .setCharacteristic(Characteristic.Model, 'gv2mqtt Effects')
+      .setCharacteristic(Characteristic.Model, 'Effects')
       .setCharacteristic(Characteristic.SerialNumber, `${device.config.deviceId}-effects`);
 
     this.service =
@@ -98,7 +98,12 @@ export class EffectsAccessory {
     // `category` - without this, Home falls back to a generic "house" icon
     // instead of the TV icon.
     this.service.setPrimaryService(true);
-    this.service.setCharacteristic(Characteristic.ConfiguredName, `${device.config.name} Effects`);
+    // Only when unset: Home writes ConfiguredName when the user renames the
+    // tile, the value is kept in the accessory cache, and setting it on every
+    // start threw that rename away.
+    if (!this.service.getCharacteristic(Characteristic.ConfiguredName).value) {
+      this.service.setCharacteristic(Characteristic.ConfiguredName, `${device.config.name} Effects`);
+    }
     this.service.setCharacteristic(
       Characteristic.SleepDiscoveryMode,
       Characteristic.SleepDiscoveryMode.ALWAYS_DISCOVERABLE,
@@ -220,7 +225,7 @@ export class EffectsAccessory {
    * by a scene - so what gets pushed falls back to "Normal Light" when the
    * running effect has no InputSource. Only the push is clamped: the cached
    * state keeps the real effect, so the plugin's own bookkeeping (the
-   * re-assertion, backing out on a brightness change) is unaffected.
+   * backing out on a brightness change) is unaffected.
    */
   private clampIdentifier(identifier: number): number {
     return this.visibleIdentifiers.has(identifier) ? identifier : 1;

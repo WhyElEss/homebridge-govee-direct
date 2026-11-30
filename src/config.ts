@@ -1,5 +1,7 @@
 import type { PlatformConfig } from 'homebridge';
 
+import type { GoveeDevice as ApiDevice } from './govee/types.js';
+
 export interface DeviceConfig {
   name: string;
   deviceId: string;
@@ -115,14 +117,36 @@ export interface ResolvedDeviceConfig {
   discoveryConfigTopic: string;
 }
 
-export function resolveDeviceConfig(device: DeviceConfig): ResolvedDeviceConfig {
+/** The Color Temperature range used when neither the config nor the device gives one. */
+export const DEFAULT_MIN_MIREDS = 111;
+export const DEFAULT_MAX_MIREDS = 500;
+
+/**
+ * The device's own colour temperature range in mired, from the colorTemperatureK range
+ * in its capability list (GET /user/devices; docs/ADR.md ADR-2 and ADR-13). Both ends
+ * use floor(1 000 000 / x), the conversion DirectBridge reports with, so every
+ * temperature Govee can report maps inside the range. Null when the device lists none.
+ */
+export function miredRangeOf(device: ApiDevice | undefined): { min: number; max: number } | null {
+  if (!device || !Array.isArray(device.capabilities)) {
+    return null;
+  }
+  const params = device.capabilities.find((c) => c.instance === 'colorTemperatureK')?.parameters;
+  if (!params || params.dataType !== 'INTEGER' || !('range' in params) || params.range.min <= 0 || params.range.max <= 0) {
+    return null;
+  }
+  return { min: Math.floor(1_000_000 / params.range.max), max: Math.floor(1_000_000 / params.range.min) };
+}
+
+export function resolveDeviceConfig(device: DeviceConfig, api?: ApiDevice): ResolvedDeviceConfig {
   const topicPrefix = LIGHT_CHANNEL_PREFIX;
+  const range = miredRangeOf(api);
   return {
     name: device.name,
     deviceId: device.deviceId,
     enabled: device.enabled ?? true,
-    minMireds: device.minMireds ?? 111,
-    maxMireds: device.maxMireds ?? 500,
+    minMireds: device.minMireds ?? range?.min ?? DEFAULT_MIN_MIREDS,
+    maxMireds: device.maxMireds ?? range?.max ?? DEFAULT_MAX_MIREDS,
     adaptiveLighting: device.adaptiveLighting ?? true,
     enableEffects: device.enableEffects ?? true,
     visibleEffects: Array.isArray(device.visibleEffects) ? device.visibleEffects : null,

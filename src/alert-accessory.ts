@@ -22,7 +22,7 @@ export class AlertAccessory {
     accessory
       .getService(Svc.AccessoryInformation)!
       .setCharacteristic(Characteristic.Manufacturer, 'Govee')
-      .setCharacteristic(Characteristic.Model, 'gv2mqtt Alert')
+      .setCharacteristic(Characteristic.Model, 'Alert')
       .setCharacteristic(Characteristic.SerialNumber, `${device.config.deviceId}-alert`);
 
     const service = accessory.getService(Svc.Switch) ?? accessory.addService(Svc.Switch, `${device.config.name} Alert`);

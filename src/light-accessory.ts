@@ -1,6 +1,6 @@
 import type { PlatformAccessory, Service } from 'homebridge';
 import type { GoveeDirectPlatform } from './platform.js';
-import { GoveeDevice } from './govee-device.js';
+import { GoveeDevice, type GoveeDeviceState } from './govee-device.js';
 
 /**
  * Lightbulb accessory: On/Off, Brightness, Hue/Saturation, Color Temperature
@@ -19,7 +19,7 @@ export class LightAccessory {
     accessory
       .getService(Svc.AccessoryInformation)!
       .setCharacteristic(Characteristic.Manufacturer, 'Govee')
-      .setCharacteristic(Characteristic.Model, 'gv2mqtt Light')
+      .setCharacteristic(Characteristic.Model, 'Light')
       .setCharacteristic(Characteristic.SerialNumber, device.config.deviceId);
 
     this.service = accessory.getService(Svc.Lightbulb) ?? accessory.addService(Svc.Lightbulb, device.config.name);
@@ -43,7 +43,7 @@ export class LightAccessory {
 
     this.service
       .getCharacteristic(Characteristic.Hue)
-      .onGet(() => this.device.getState().hue)
+      .onGet(() => this.shownHueSat(this.device.getState()).hue)
       .onSet((value) => {
         this.device.heard('Hue', value);
         this.device.setHue(value as number);
@@ -51,7 +51,7 @@ export class LightAccessory {
 
     this.service
       .getCharacteristic(Characteristic.Saturation)
-      .onGet(() => this.device.getState().saturation)
+      .onGet(() => this.shownHueSat(this.device.getState()).saturation)
       .onSet((value) => {
         this.device.heard('Saturation', value);
         this.device.setSaturation(value as number);
@@ -137,11 +137,33 @@ export class LightAccessory {
     });
 
     device.on('change', (state) => {
+      const shown = this.shownHueSat(state);
       this.service.updateCharacteristic(Characteristic.On, state.isOn);
       this.service.updateCharacteristic(Characteristic.Brightness, state.brightness);
-      this.service.updateCharacteristic(Characteristic.Hue, state.hue);
-      this.service.updateCharacteristic(Characteristic.Saturation, state.saturation);
+      this.service.updateCharacteristic(Characteristic.Hue, shown.hue);
+      this.service.updateCharacteristic(Characteristic.Saturation, shown.saturation);
       this.service.updateCharacteristic(Characteristic.ColorTemperature, state.mireds);
     });
+  }
+
+  /**
+   * Hue and Saturation as HomeKit must see them. In colour mode they are the
+   * colour. Otherwise the light shows a colour temperature, and HAP-NodeJS
+   * requires Hue/Saturation to be its representation, converted with
+   * ColorUtils.colorTemperatureToHueAndSaturation (AdaptiveLightingController,
+   * class documentation: "When a write happens to the ColorTemperature
+   * characteristic you MUST convert to a proper representation in hue and
+   * saturation values"). The controller itself sets these values before each
+   * of its writes; pushing the cached colour instead contradicted them with an
+   * event on every Adaptive Lighting step (measured 2026-11-28: Hue 0 and
+   * Saturation 0 every minute). The highest saturation in that table is 64 %
+   * (500 mired), below the 75 % colorSaturationThreshold default, so Home
+   * writing these values back is still read as a white.
+   */
+  private shownHueSat(state: GoveeDeviceState): { hue: number; saturation: number } {
+    if (state.mode === 'rgb') {
+      return { hue: state.hue, saturation: state.saturation };
+    }
+    return this.platform.api.hap.ColorUtils.colorTemperatureToHueAndSaturation(state.mireds);
   }
 }

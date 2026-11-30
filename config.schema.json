@@ -66,12 +66,12 @@
             "minMireds": {
               "title": "Min Color Temperature (mireds)",
               "type": "integer",
-              "default": 111
+              "description": "Leave empty to use the device's own range from Govee."
             },
             "maxMireds": {
               "title": "Max Color Temperature (mireds)",
               "type": "integer",
-              "default": 500
+              "description": "Leave empty to use the device's own range from Govee."
             },
             "adaptiveLighting": {
               "title": "Enable Adaptive Lighting",

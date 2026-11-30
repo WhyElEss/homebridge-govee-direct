@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { LocalBus } from '../dist/bus.js';
-import { DirectBridge, effectNames, humidifierTopics, reciprocalMega } from '../dist/direct-bridge.js';
+import { DirectBridge, effectNames, humidifierTopics, mergeLightCommands, reciprocalMega } from '../dist/direct-bridge.js';
 import { GoveeClient } from '../dist/govee/client.js';
 import { deviceOf, fakeFetch, fixture } from './helpers.js';
 
@@ -15,7 +15,7 @@ const flush = async () => {
 };
 
 /** A bridge over a fake Govee API that answers from the fixtures and records every control. */
-function setup(t, sku, { stateFixture = `state-${sku}`, online = true } = {}) {
+function setup(t, sku, { stateFixture = `state-${sku}`, online = true, editState, log = silentLog } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
   const controls = [];
   const fetch = fakeFetch((url, init) => {
@@ -29,6 +29,7 @@ function setup(t, sku, { stateFixture = `state-${sku}`, online = true } = {}) {
       if (!online) {
         state.payload.capabilities.find((c) => c.instance === 'online').state.value = false;
       }
+      editState?.(state);
       return { body: state };
     }
     if (url.endsWith('/device/scenes')) {
@@ -43,7 +44,7 @@ function setup(t, sku, { stateFixture = `state-${sku}`, online = true } = {}) {
   const bus = new LocalBus();
   const reports = [];
   bus.on('message', (topic, payload) => reports.push([topic, payload.toString()]));
-  const bridge = new DirectBridge(api, bus, silentLog, { pollIntervalMs: 900_000 });
+  const bridge = new DirectBridge(api, bus, log, { pollIntervalMs: 900_000 });
   return { bus, bridge, controls, reports, fetch };
 }
 
@@ -223,7 +224,59 @@ test('offline humidifier: only the status goes out', async (t) => {
 test('a failed command is logged and does not stop the next one', async (t) => {
   const { send, controls } = lamp(t);
   send({ state: 'ON', effect: 'No Such Effect' });
+  await flush();
   send({ state: 'OFF' });
   await flush();
   assert.deepEqual(controls.map((c) => c.instance), ['powerSwitch']);
+});
+
+test('commands that arrive while one is waiting are merged; only the latest intent goes out', async (t) => {
+  const { send, controls } = lamp(t);
+  send({ state: 'ON', brightness: 30 });
+  send({ state: 'ON', brightness: 60 });
+  send({ state: 'ON', color_temp: 250, brightness: 70 });
+  await flush();
+  assert.deepEqual(controls.map((c) => [c.instance, c.value]), [['brightness', 70], ['colorTemperatureK', 4000]]);
+});
+
+test('merging keeps what the commands would leave behind one after the other', () => {
+  assert.deepEqual(mergeLightCommands({ state: 'ON', brightness: 40 }, { state: 'OFF' }), { state: 'OFF' });
+  assert.deepEqual(mergeLightCommands({ state: 'OFF' }, { state: 'ON', color_temp: 300 }), { state: 'ON', color_temp: 300 });
+  assert.deepEqual(mergeLightCommands({ state: 'ON', color: { r: 255, g: 0, b: 0 }, brightness: 50 }, { state: 'ON', effect: 'Aurora' }),
+    { state: 'ON', brightness: 50, effect: 'Aurora' });
+  assert.deepEqual(mergeLightCommands({ state: 'ON', effect: 'Aurora' }, { state: 'ON', color_temp: 300 }), { state: 'ON', color_temp: 300 });
+  assert.deepEqual(mergeLightCommands({ state: 'ON', color_temp: 300, brightness: 20 }, { state: 'ON', color: { r: 0, g: 0, b: 255 } }),
+    { state: 'ON', brightness: 20, color: { r: 0, g: 0, b: 255 } });
+  assert.deepEqual(mergeLightCommands({ state: 'ON' }, { state: 'ON', brightness: 10 }), { state: 'ON', brightness: 10 });
+});
+
+test('a state read already waiting answers a second request', async (t) => {
+  const { bus, topics, fetch, reports } = lamp(t);
+  bus.publish(topics.requestState, 'PRESS');
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  assert.equal(fetch.calls.filter((c) => c.url.endsWith('/device/state')).length, 1);
+  assert.equal(reports.length, 1);
+});
+
+test('a state without a power value is not reported as off', async (t) => {
+  const { bus, topics, reports } = lamp(t, 'H6022', {
+    editState: (state) => {
+      state.payload.capabilities.find((c) => c.instance === 'powerSwitch').state.value = '';
+    },
+  });
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  assert.equal(reports.length, 0);
+});
+
+test('a lamp going offline is logged once, at info', async (t) => {
+  const infos = [];
+  const log = { ...silentLog, info: (m) => infos.push(m) };
+  const { bus, topics } = lamp(t, 'H6022', { online: false, log });
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  bus.publish(topics.requestState, 'PRESS');
+  await flush();
+  assert.deepEqual(infos, ['[Lamp] Govee reports the device offline; its state is historical and is not used']);
 });

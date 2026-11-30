@@ -1,15 +1,14 @@
 /**
- * Regression tests for "whose change is it": telling gv2mqtt's echo of a
+ * Regression tests for "whose change is it": telling the device's echo of a
  * command we just sent apart from a change that really happened at the lamp.
  *
  * The mock bridge below is deliberately *not* silent. A mock that only
  * accepts commands and never reports back hides this entire class of bug,
  * because the bug only exists in what the plugin does with a device's
  * unsolicited state reports. So it answers every command the way the real
- * bridge was observed to on 2026-08-31: a state report a moment later,
- * including Govee's known spurious OFF blip a couple of seconds after an
- * effect/color command (see the OFF_UNSOLICITED_GRACE_MS comment in
- * govee-device.ts and commit e300f20). Real delays are compressed to
+ * bridge was observed to: a state report a moment later. (The spurious OFF
+ * blip govee2mqtt used to deliver is gone with it: Govee's own state API
+ * never showed one, docs/ADR.md ADR-9 and ADR-10.) Real delays are compressed to
  * milliseconds; every window the plugin cares about is seconds long, so the
  * ordering under test is unchanged.
  */
@@ -27,7 +26,6 @@ const STATE_TOPIC = `gv2mqtt/light/${DEVICE_ID}/state`;
 const COMMAND_TOPIC = `gv2mqtt/light/${DEVICE_ID}/command`;
 const REQUEST_STATE_TOPIC = `gv2mqtt/${DEVICE_ID}/request-platform-data`;
 
-const BLIP_DELAY_MS = 20;
 const REPORT_DELAY_MS = 60;
 
 const silentLog = { debug() {}, info() {}, warn() {}, error() {}, log() {} };
@@ -55,16 +53,11 @@ function deviceConfig() {
   };
 }
 
-/**
- * Stands in for gv2mqtt plus the lamp behind it. `blipAfterCommand` models
- * the transient OFF Govee's cloud emits shortly after an effect/color
- * command, followed by the truthful report.
- */
+/** Stands in for DirectBridge plus the lamp behind it: every command is followed by a truthful report. */
 class MockBridge extends EventEmitter {
-  constructor({ blipAfterCommand = false, reportDelay = REPORT_DELAY_MS } = {}) {
+  constructor({ reportDelay = REPORT_DELAY_MS } = {}) {
     super();
     this.published = [];
-    this.blipAfterCommand = blipAfterCommand;
     this.reportDelay = reportDelay;
     this.timers = [];
     this.stateRequests = 0;
@@ -101,9 +94,6 @@ class MockBridge extends EventEmitter {
       }
       if (typeof command.color_temp === 'number') {
         this.lampState.color_temp = command.color_temp;
-      }
-      if (this.blipAfterCommand) {
-        this.at(BLIP_DELAY_MS, () => this.report({ state: 'OFF' }));
       }
     } else {
       this.lampState.state = 'OFF';
@@ -156,56 +146,7 @@ function mirrorHomeKit(device) {
 
 const settle = (ms) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
 
-test('a spurious OFF blip right after our effect command never reaches HomeKit', async (t) => {
-  const bridge = new MockBridge({ blipAfterCommand: true });
-  t.after(() => bridge.stop());
-  const device = new GoveeDevice(bridge, deviceConfig(), 10000, silentLog);
-  const homekit = mirrorHomeKit(device);
-
-  // The user picks an effect on the Effects accessory.
-  device.identifierForName('Night');
-  device.setEffectIndex(device.identifierForName('Night'));
-  assert.strictEqual(homekit.held.On, true, 'selecting an effect turns the tile on');
-
-  await settle(BLIP_DELAY_MS + 10); // the blip has been and gone
-
-  assert.deepStrictEqual(
-    homekit.of('On'),
-    [true],
-    'HomeKit must never be told the light went off - the blip is our own ON coming back',
-  );
-  assert.strictEqual(device.getState().isOn, true, 'the cache must not follow the blip either');
-  assert.strictEqual(device.getState().mode, 'effect', 'and the effect must survive it');
-
-  await settle(REPORT_DELAY_MS + 10); // the truthful report lands
-  assert.deepStrictEqual(homekit.of('On'), [true], 'still no off; the real report agrees with us');
-});
-
-test('after the blip, tapping the tile does not wipe the effect', async (t) => {
-  const bridge = new MockBridge({ blipAfterCommand: true });
-  t.after(() => bridge.stop());
-  const device = new GoveeDevice(bridge, deviceConfig(), 10000, silentLog);
-  const homekit = mirrorHomeKit(device);
-
-  const night = device.identifierForName('Night');
-  device.setEffectIndex(night);
-  await settle(BLIP_DELAY_MS + 10);
-
-  // The user taps the Lightbulb tile. Before the guard this arrived with a
-  // cached isOn of false, so setOn took its full power-on path and reset the
-  // lamp to normal light - the effect selected a moment ago, gone.
-  device.setOn(true, 'lightbulb');
-
-  assert.strictEqual(device.getState().mode, 'effect', 'the effect must still be running');
-  assert.strictEqual(device.getState().effectIndex, night);
-  assert.ok(
-    !bridge.published.some((c) => typeof c.color_temp === 'number' && c.effect === undefined),
-    'no plain color-temperature command should have been sent to cancel the effect',
-  );
-  assert.deepStrictEqual(homekit.of('ActiveIdentifier'), [night], 'the Effects accessory never left the effect');
-});
-
-test('a genuine off at the lamp still reaches HomeKit and arms the watchdog', async (t) => {
+test('a genuine off at the lamp reaches HomeKit, and so does the next on', async (t) => {
   const bridge = new MockBridge();
   t.after(() => bridge.stop());
   const device = new GoveeDevice(bridge, deviceConfig(), 10000, silentLog);
@@ -220,15 +161,12 @@ test('a genuine off at the lamp still reaches HomeKit and arms the watchdog', as
   assert.strictEqual(device.getState().isOn, false, 'an off nobody asked for is the user at the lamp');
   assert.deepStrictEqual(homekit.of('On'), [true, false], 'HomeKit must be told');
 
-  // ...and Govee's cloud settling a stale command must now be pushed back.
+  // Switched on again (the button, the Govee app): believed, and nothing is sent back.
   const before = bridge.published.length;
   bridge.report({ state: 'ON', brightness: 100, color_temp: 370, color_mode: 'color_temp', effect: null });
-  assert.strictEqual(device.getState().isOn, false, 'the bogus relight is not accepted');
-  assert.deepStrictEqual(
-    bridge.published.slice(before),
-    [{ state: 'OFF' }],
-    'the watchdog answers it with an OFF',
-  );
+  assert.strictEqual(device.getState().isOn, true);
+  assert.deepStrictEqual(homekit.of('On'), [true, false, true]);
+  assert.deepStrictEqual(bridge.published.slice(before), [], 'no command fights it');
 });
 
 test('an off we asked for ourselves is reflected as normal', async (t) => {
@@ -744,31 +682,6 @@ test('a burst whose kept value is not the last one gets the temperature HAP comp
  * reported the previous command's state, ON at 44%. Accepted, it relit the
  * tile and let the deferred Adaptive Lighting nudge go out as an ON command.
  */
-test('a stale ON report right after our own OFF is not believed', async (t) => {
-  const bridge = new MockBridge();
-  t.after(() => bridge.stop());
-  const device = new GoveeDevice(bridge, deviceConfig(), 10000, silentLog);
-  const homekit = mirrorHomeKit(device);
-  device.setOn(true, 'lightbulb');
-  await settle(420);
-  device.setBrightness(44);
-  device.setColorTemperature(338, true); // the nudge HAP schedules after a brightness change
-  await settle(420);
-  device.setOn(false, 'lightbulb');
-  const before = bridge.published.length;
-
-  bridge.report({ state: 'ON', brightness: 44, color_temp: 250, color_mode: 'color_temp', effect: null });
-  await settle(50);
-
-  assert.strictEqual(device.getState().isOn, false, 'the light stays off');
-  assert.strictEqual(homekit.held.On, false, 'and HomeKit is never told otherwise');
-  await settle(5300); // past the deferred Adaptive Lighting publish
-  assert.ok(
-    bridge.published.slice(before).every((c) => c.state === 'OFF'),
-    `nothing that could relight it goes out, got ${JSON.stringify(bridge.published.slice(before))}`,
-  );
-});
-
 /**
  * 2026-10-14, Table Lamp (H1741): switched off at its button, relit by the
  * next Adaptive Lighting nudge. gv2mqtt learns these lamps' state only by
@@ -818,6 +731,52 @@ test('an Adaptive Lighting nudge still reaches a lamp that is on', async (t) => 
   assert.deepStrictEqual(bridge.published.slice(before), [{ state: 'ON', color_temp: 400 }]);
   assert.strictEqual(device.getState().mireds, 400, 'the old temperature in the answer does not stick');
   assert.strictEqual(homekit.held.ColorTemperature, 400);
+});
+
+test('an Adaptive Lighting nudge tells HomeKit its temperature once, not the old one in between', async (t) => {
+  const bridge = new MockBridge();
+  t.after(() => bridge.stop());
+  const device = new GoveeDevice(bridge, deviceConfig(), 10000, silentLog);
+  const homekit = mirrorHomeKit(device);
+  await litLampSwitchedOffAtItsButton(bridge, device, t);
+  bridge.lampState.state = 'ON';
+  const oldTemperature = bridge.lampState.color_temp;
+  const from = homekit.events.length;
+
+  device.setColorTemperature(400, true);
+  await settle(5300);
+  t.mock.timers.reset();
+
+  const temperatures = homekit.events.slice(from).filter((e) => e.name === 'ColorTemperature').map((e) => e.value);
+  assert.notStrictEqual(oldTemperature, 400);
+  assert.deepStrictEqual(temperatures, [400]);
+});
+
+test('"on" for a lamp believed lit in normal light still switches it on', async (t) => {
+  const bridge = new MockBridge();
+  t.after(() => bridge.stop());
+  const device = new GoveeDevice(bridge, deviceConfig(), 10000, silentLog);
+  await litLampSwitchedOffAtItsButton(bridge, device, t);
+  const before = bridge.published.length;
+
+  device.setOn(true, 'lightbulb');
+  t.mock.timers.reset();
+
+  assert.deepStrictEqual(bridge.published.slice(before), [{ state: 'ON' }], 'a bare power-on, no brightness or colour');
+  assert.strictEqual(device.getState().brightness, 100);
+});
+
+test('a redundant Active from the Effects accessory still sends nothing', async (t) => {
+  const bridge = new MockBridge();
+  t.after(() => bridge.stop());
+  const device = new GoveeDevice(bridge, deviceConfig(), 10000, silentLog);
+  await litLampSwitchedOffAtItsButton(bridge, device, t);
+  const before = bridge.published.length;
+
+  device.setOn(true, 'tv');
+  t.mock.timers.reset();
+
+  assert.deepStrictEqual(bridge.published.slice(before), []);
 });
 
 test('an Adaptive Lighting nudge with no answer to its question is not sent', async (t) => {

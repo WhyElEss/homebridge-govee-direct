@@ -35,6 +35,12 @@ const KIND_BY_TYPE: Record<string, EntityKind> = {
 export const DEVICE_LIST_INTERVAL_MS = 600_000;
 /** A device missing from this many device lists in a row leaves HomeKit; never on a failed read. */
 export const MISSING_CHECKS_BEFORE_REMOVAL = 2;
+/**
+ * How often a device's effect list is read again when its entry in the device list has not
+ * changed. Effects Govee adds later still appear on their own, without two scene requests
+ * per lamp in every 10-minute device list (docs/ADR.md, ADR-13).
+ */
+export const EFFECTS_REFRESH_MS = 24 * 60 * 60 * 1000;
 /** Spacing between the first state reads of consecutive devices at startup. */
 const POLL_STAGGER_MS = 2_000;
 const REMOVED_FILE = 'homebridge-govee-direct.removed.json';
@@ -64,6 +70,8 @@ interface DeviceRuntime {
   humidifier?: GoveeHumidifier;
   humidifierLink?: HumidifierLink;
   exposed: boolean;
+  /** When the effect list was last read (ms since epoch). */
+  effectsReadAt?: number;
 }
 
 /**
@@ -125,6 +133,8 @@ export class GoveeDirectPlatform implements DynamicPlatformPlugin {
     }
     this.client = platformDeps.createClient({ apiKey: this.settings.apiKey });
     this.bus = new LocalBus();
+    // Every device listens on the one bus; Node would warn from the eleventh on.
+    this.bus.setMaxListeners(0);
     this.bridge = new DirectBridge(this.client, this.bus, this.log, { pollIntervalMs: this.settings.pollIntervalMs });
     this.loadRemovedFromAccount();
 
@@ -220,7 +230,7 @@ export class GoveeDirectPlatform implements DynamicPlatformPlugin {
     const id = compactDeviceId(device.device);
     const kind = KIND_BY_TYPE[device.type ?? ''];
     const configured = this.configuredDevice(id) ?? { name: device.deviceName || id, deviceId: id };
-    const resolved = resolveDeviceConfig(configured);
+    const resolved = resolveDeviceConfig(configured, device);
     if (!kind || !resolved.enabled) {
       if (!resolved.enabled && !this.runtimes.has(id)) {
         this.log.info(`"${resolved.name}" (${id}) is disabled; not exposing it.`);
@@ -233,11 +243,14 @@ export class GoveeDirectPlatform implements DynamicPlatformPlugin {
 
     let runtime = this.runtimes.get(id);
     if (runtime) {
+      const changed = JSON.stringify(runtime.api) !== JSON.stringify(device);
       runtime.api = device;
       runtime.lightLink?.updateDevice(device);
       runtime.humidifierLink?.updateDevice(device);
       if (runtime.exposed) {
-        runtime.lightLink?.refreshEffects();
+        if (changed || Date.now() - (runtime.effectsReadAt ?? 0) >= EFFECTS_REFRESH_MS) {
+          this.refreshEffects(runtime);
+        }
         this.storeContext(runtime);
         return;
       }
@@ -279,7 +292,14 @@ export class GoveeDirectPlatform implements DynamicPlatformPlugin {
       this.addOrRestoreAccessory(`${id}-alert`, `${resolved.name} Alert`, this.api.hap.Categories.SWITCH,
         (accessory) => new AlertAccessory(this, accessory, device));
     }
-    runtime.lightLink!.refreshEffects();
+    this.refreshEffects(runtime);
+  }
+
+  private refreshEffects(runtime: DeviceRuntime): void {
+    if (runtime.lightLink) {
+      runtime.effectsReadAt = Date.now();
+      runtime.lightLink.refreshEffects();
+    }
   }
 
   private exposeHumidifier(runtime: DeviceRuntime): void {

@@ -72,7 +72,9 @@ brings it up at 100 %. This covers a tap on the tile, Effects *Active* and
 "Normal Light". A brightness sent with the power-on (Siri "30 %", a slider
 dragged from off) is used instead.
 
-**Adaptive Lighting.** Before each Adaptive Lighting adjustment, the plugin
+**Adaptive Lighting.** While a light shows a colour temperature, its Hue and
+Saturation in HomeKit are that temperature's representation, as HAP-NodeJS
+requires. Before each Adaptive Lighting adjustment, the plugin
 reads the lamp's state from Govee first. It sends the new colour temperature
 only if the lamp is still on and in normal-light mode. This is because a
 lamp switched off with its own button is not visible until the next state
@@ -105,7 +107,18 @@ A lamp switched with its own button shows the change in HomeKit at the next
 of these reads. While Govee reports a device offline, its state is not used:
 Govee's documentation calls it historical data.
 
-The account's device list is read at startup and every 10 minutes.
+The account's device list is read at startup and every 10 minutes. A
+device's effect list is read at startup, again when its entry in that list
+changes, and otherwise once a day.
+
+Commands for one device go to Govee one at a time. A command that arrives
+while an earlier one is still waiting is merged into it, so only the latest
+intent is sent.
+
+Asking a light that the plugin believes is already on to switch on (Siri,
+an automation, the tile) still sends a power-on. A lamp switched off at its
+own button looks lit until the next state read, and the command would be lost
+otherwise.
 
 - **Removal:** a device that is missing from two lists in a row leaves
   HomeKit, and stays out across restarts. A failed read never removes
@@ -157,7 +170,7 @@ Per device:
 | `adaptiveLighting` | `true` | Adaptive Lighting on the Lightbulb. Set to `false`, it also disappears from the Home app after a restart. |
 | `enableEffects` | `true` | The Effects accessory. |
 | `visibleEffects` | all | Set on the settings page; `[]` means only "Normal Light". |
-| `minMireds`, `maxMireds` | `111`, `500` | Colour temperature range shown in HomeKit. |
+| `minMireds`, `maxMireds` | the device's range | Colour temperature range shown in HomeKit. By default it is the device's own `colorTemperatureK` range from Govee, converted to mireds (for example 153–370 for 2700–6500 K); 111–500 if Govee lists none. |
 | `colorSaturationThreshold` | `0.75` | Below this saturation, a colour picked in Home goes out as a colour temperature. |
 | `enableAlert`, `alertHue`, `alertSaturation`, `alertBrightness` | `false`, `0`, `100`, `100` | The Alert switch. |
 | `turnOffOnStartup`, `turnOffOnStartupDelayMs` | `false`, `10000` | Switch the light off this long after Homebridge starts. |
@@ -168,7 +181,7 @@ every program that uses the old one, straight after generating it.
 
 ## Tests
 
-`npm test` builds and runs 110 tests with `node --test`. They use the real
+`npm test` builds and runs 118 tests with `node --test`. They use the real
 HAP-NodeJS and anonymised responses captured from the devices above
 (`test/fixtures`). No test touches the network.
 

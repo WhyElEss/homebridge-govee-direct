@@ -247,6 +247,52 @@ test('switching Adaptive Lighting off in config removes its characteristics rest
   second.shutdown();
 });
 
+test('the colour temperature range is the device\'s own, and Hue/Saturation represent the temperature', async (t) => {
+  const { registered, shutdown } = makePlatform(t, { apiKey: 'k', devices: [lavaConfig] }, { account: { devices: allDevices() } });
+  await flush();
+  // The first state read runs at 2 s (H6022 fixture: on, 2700 K). The mocked clock starts
+  // at 0, and a report inside the first 10 s would be taken for an echo of a command.
+  t.mock.timers.tick(15_000);
+  await flush();
+  const bulb = [...registered.values()].find((a) => a.displayName === 'Lava Lamp').getService(hap.Service.Lightbulb);
+  const ct = bulb.getCharacteristic(hap.Characteristic.ColorTemperature);
+  // H6022: colorTemperatureK 2700..6500 -> floor(1e6 / 6500) = 153, floor(1e6 / 2700) = 370.
+  assert.deepEqual([ct.props.minValue, ct.props.maxValue], [153, 370]);
+  assert.equal(ct.value, 370);
+  const expected = hap.ColorUtils.colorTemperatureToHueAndSaturation(370);
+  assert.equal(bulb.getCharacteristic(hap.Characteristic.Hue).value, expected.hue);
+  assert.equal(bulb.getCharacteristic(hap.Characteristic.Saturation).value, expected.saturation);
+  shutdown();
+});
+
+test('a colour temperature range in config still wins', async (t) => {
+  const { registered, shutdown } = makePlatform(t, { apiKey: 'k', devices: [{ ...lavaConfig, minMireds: 160, maxMireds: 350 }] },
+    { account: { devices: allDevices() } });
+  await flush();
+  const ct = [...registered.values()].find((a) => a.displayName === 'Lava Lamp')
+    .getService(hap.Service.Lightbulb).getCharacteristic(hap.Characteristic.ColorTemperature);
+  assert.deepEqual([ct.props.minValue, ct.props.maxValue], [160, 350]);
+  shutdown();
+});
+
+test('the effect list is read at startup and again only after a day or a changed device entry', async (t) => {
+  const account = { devices: allDevices() };
+  const { fetch, shutdown } = makePlatform(t, { apiKey: 'k', devices: [lavaConfig] }, { account });
+  await flush();
+  const sceneReads = () => fetch.calls.filter((c) => c.url.endsWith('/device/scenes')).length;
+  assert.equal(sceneReads(), 1);
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(LIST_MS);
+    await flush();
+  }
+  assert.equal(sceneReads(), 1, 'unchanged lists do not re-read the effects');
+  account.devices = allDevices().map((d) => (d.device === 'AA:BB:CC:DD:EE:FF:00:03' ? { ...d, deviceName: 'Renamed' } : d));
+  t.mock.timers.tick(LIST_MS);
+  await flush();
+  assert.equal(sceneReads(), 2, 'a changed device entry re-reads them');
+  shutdown();
+});
+
 test('cached accessories of devices no longer in config are pruned after the first good list', async (t) => {
   const account = { devices: allDevices() };
   const first = makePlatform(t, { apiKey: 'k', devices: [lavaConfig, { name: 'Aura', deviceId: AURA }] }, { account });

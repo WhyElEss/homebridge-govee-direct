@@ -162,7 +162,7 @@ export class GoveeHumidifier {
     accessory
       .getService(Svc.AccessoryInformation)!
       .setCharacteristic(C.Manufacturer, 'Govee')
-      .setCharacteristic(C.Model, 'gv2mqtt Humidifier')
+      .setCharacteristic(C.Model, 'Humidifier')
       .setCharacteristic(C.SerialNumber, this.deviceId);
 
     const named = (service: Service, name: string) => {

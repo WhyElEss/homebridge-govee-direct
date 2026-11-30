@@ -152,6 +152,7 @@ in Govee's table, so no client-side limit is applied to it.
 | Unknown device id | HTTP 200, `{"code":400,"msg":"devices not exist"}` | `GoveeApiError` |
 | Scenes on a device without them (H7140, H1162) | HTTP 200, `{"code":400,"msg":"devices not support this instance"}` | `GoveeApiError` |
 | Rate limit | HTTP 429 per the documentation (not provoked) | `GoveeRateLimitError`, never retried |
+| `/device/state` for a known device, once (2026-11-29 15:03, H1741, in the live log) | `{"code":404,"msg":"H1741 not found"}` | `GoveeApiError`; the next read worked |
 
 A body `code` of 429 is treated the same as HTTP 429. Govee documents no
 response body for `/device/control`. Success there means a 2xx status and a
@@ -476,3 +477,161 @@ while the lockfile still tested on 2.5.0 and 2.3.0.
 **Tests.** With the new lockfile, `npm ci`, lint and all 110 tests pass on
 Node 22.23.5, 24.22.3 and 26.13.1. The `engines` range
 (`homebridge ^1.8.0 || ^2.0.0`) is unchanged.
+
+## ADR-13: Fixes from the review of 2026-11-30 (v0.3.2)
+
+The review read the live bridge (`GET /accessories`, 2026-11-30), the
+plugin's log of 2026-11-28 to 2026-11-30 and HAP-NodeJS 2.3.1.
+
+**Hue and Saturation follow the colour temperature.**
+
+- *Rule.* HAP-NodeJS, `AdaptiveLightingController` class documentation:
+  on a ColorTemperature write the accessory "MUST convert to a proper
+  representation in hue and saturation values", with
+  `ColorUtils.colorTemperatureToHueAndSaturation`. The controller sets those
+  values itself before each of its writes.
+- *Before.* Every state change pushed the cached colour. Measured: the event
+  log of 2026-11-28 showed Hue 0 and Saturation 0 every minute; on
+  2026-11-30 every lamp held ColorTemperature 204 with Hue 0 / Saturation 0,
+  while the table gives saturation 10.2, hue 28.7 for 200 mired.
+- *Now.* Outside colour mode, `LightAccessory` shows the converted values,
+  for both events and reads. The highest saturation in the table is 64 %
+  (500 mired), under the 75 % `colorSaturationThreshold` default, so Home
+  writing them back is still taken as a white.
+
+**The colour temperature range is the device's.**
+
+- *Before.* `minMireds`/`maxMireds` defaulted to 111–500. Live, five lamps
+  advertised that range, while the H6022, H1741 and H600B list
+  `colorTemperatureK` 2700–6500 K. Adaptive Lighting computed temperatures
+  Govee then clamped, and the next read reported a different value.
+- *Now.* The default is the capability's range in mireds,
+  floor(1 000 000 / max K) to floor(1 000 000 / min K): 153–370 for
+  2700–6500 K and 111–500 for the H6052. That is the conversion the reports
+  use, so every reported value is inside it. A value in config still wins.
+  The change alters the accessory database once, so the Home app re-reads it.
+
+**One temperature event per Adaptive Lighting step.** The state read before a
+nudge carries the lamp's old temperature. That was pushed to HomeKit, and the
+new one followed. Now the report that answers the nudge's question is
+applied without an event, and the answer pushes once.
+
+**Commands are merged while they wait.** Each device has one queue for
+commands, reads and effect lists, with a 15 s timeout per request. During a
+Govee slowdown every queued command used to run in turn, late. Now a light
+command that arrives while one is waiting is merged into it
+(`mergeLightCommands`: OFF replaces everything and any ON replaces OFF; an
+effect drops a pending colour or temperature, either of those drops a pending
+effect, a colour drops a pending temperature and the reverse). A state read
+that is already waiting answers further requests.
+
+**The effect list is read less often.** Before, every 10-minute device list
+re-read both scene lists of every lamp: two requests per lamp, about 1 700 a
+day for six lamps, all in the command queue. Now it is read at startup, when
+the device's entry in the list changes, and otherwise once a day.
+
+**"On" for a lamp believed lit.** A button press reaches the plugin only with
+the next state read. Until then `setOn(true)` on a lamp believed lit in normal
+light did nothing (`no-op (already on)`), so a Siri "turn on" or an automation
+was lost. Now the Lightbulb sends a bare ON (powerSwitch 1, no brightness or
+colour), except inside a hub burst, during an alert, and for the Effects
+accessory's Active. That a powerSwitch 1 to a lamp that is already lit changes
+nothing on it is not documented by Govee; it was not measured.
+
+**State reports.**
+
+- A state without a power value is not reported. Before, it was read as 0
+  and showed a lit lamp off.
+- A light going offline, and coming back, is logged at info once. The
+  "no state" warning before a nudge no longer names gv2mqtt; it says the read
+  failed or the lamp is offline. That was the case in the five warnings of
+  2026-11-28/29: no "state poll failed" line accompanied them.
+
+**Smaller.**
+
+- The Effects accessory sets its ConfiguredName only while it is empty, so a
+  name given in the Home app survives a restart.
+- Accessory Model strings no longer say gv2mqtt.
+- The bus lifts Node's listener cap, which warned from the eleventh device.
+
+**Not changed here (owner's decisions).**
+
+- The six Effects accessories are Television accessories on one bridge.
+  Homebridge's documentation (`service/Television.md`) says "HomeKit only
+  allows one television per bridge" and asks for external accessories.
+  Moving them means pairing each one separately and re-creating its
+  automations.
+- The guards built against govee2mqtt's stale reports: removed on the
+  owner's word, see ADR-14.
+- The main bridge used the `bonjour-hap` advertiser. The Homebridge wiki
+  (mDNS-Options) calls it legacy and recommends Avahi on Linux. On the owner's
+  word it was switched on 2026-11-30, 12:10:
+  - The container got the host's `/var/run/dbus` and
+    `/var/run/avahi-daemon/socket`; `ENABLE_AVAHI=0` stays, so the container
+    runs no daemon of its own.
+  - `bridge.advertiser` is now `avahi`; child bridges inherit it.
+  - Checked afterwards: the log has no fallback to ciao, the avahi journal no
+    conflict, and the Mac sees all 11 HAP services from the Pi under their
+    old names. The hub (.45) reconnected to all six bridges.
+
+**Tests.** 11 new tests: 121 passed on Node 22.23.5, 24.22.3 and 26.13.1
+(118 after ADR-14), and lint is clean. Against the v0.3.1 source, the new Hue/Saturation and range,
+single-event, bare-ON and effect-refresh tests fail, and the bridge test file
+does not load (`mergeLightCommands` is new).
+
+## ADR-14: The guards against govee2mqtt's stale reports are gone (v0.3.2, 2026-11-30, owner's decision)
+
+**Removed** from `GoveeDevice`:
+
+- *The off watchdog* (`defendPhysicalOff`). After an off nobody commanded, it
+  answered any "on" report within 30 s with OFF, up to three times. After an
+  off within 20 s of an Adaptive Lighting nudge, it also re-sent OFF.
+- *The OFF-after-ON guard* (`isEchoOfOurOwnOn`). It ignored an "off" report
+  for 10 s after our own ON.
+- *The ON-after-OFF guard* (`isEchoOfOurOwnOff`). It ignored an "on" report
+  for 10 s after our own OFF.
+- *The effect re-send.* Each effect command went out a second time 5 s later.
+
+**Why.** Each answered something govee2mqtt delivered:
+
+- a spurious OFF a couple of seconds after an effect or colour command;
+- stale reports, out of order;
+- an effect overtaken by an earlier colour-temperature command;
+- Govee settling an old command after a button press.
+
+The Platform API, read directly, showed none of these (ADR-9, ADR-10). Every
+command was visible 1.1–2.0 s after its response, the H6052 up to 3.7 s. No
+later read contradicted one, and there was no spurious OFF. The H6052's
+single colour that never showed in 25 s is a colour, not power, and the
+guards did not cover it. Commands for one device are carried out one after
+another in DirectBridge's queue, so an earlier command cannot overtake a
+later one on our side.
+
+**Kept.**
+
+- The 5 s Adaptive Lighting delay, now a debounce. HAP calls the
+  ColorTemperature SET handler for every Brightness write as well as every
+  minute, and the delay makes a slider drag one state read instead of one
+  per step.
+- The read before each nudge (`askThenNudge`).
+- The per-property echo window (`optimisticCacheMs`).
+- Hub-burst handling and the scene-batch grace.
+
+**Consequences.**
+
+- The read 5 s after a command now shows the power state Govee reports. A
+  power command Govee refused shows in HomeKit then; before, an "off" after
+  our ON was ignored for 10 s, and the next read came up to 15 minutes
+  later.
+- A read inside the first ~2 s after a power command can still predate it.
+  That happens when an Adaptive Lighting step or the 15-minute read falls
+  there. HomeKit can then show the old power state until the read 5 s after
+  the command.
+- An "on" from the lamp's button or the Govee app shortly after an off is
+  believed. It is no longer switched back off.
+- Not yet observed on the lamps.
+
+**Tests.** Removed: the two blip tests and the stale-ON-after-OFF test.
+Rewritten: the out-of-band-off test now checks that a later "on" is believed
+and nothing is sent back. 118 tests pass on Node 22.23.5, 24.22.3 and
+26.13.1; lint is clean.

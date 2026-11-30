@@ -62,61 +62,15 @@ interface DiscoveryConfigMessage {
 
 /**
  * How long to sit on an Adaptive Lighting color-temperature nudge before
- * actually publishing it. AL's nudges arrive on a fixed schedule regardless
- * of the light's real power state (HAP-NodeJS keeps calling the SET handler
- * even while the light is off), so when the light gets switched off by its
- * physical button, a nudge can fire inside the few seconds it takes the
- * "off" report to travel Govee's cloud -> gv2mqtt -> us, while our cached
- * isOn is still stale-true - and gv2mqtt maps the resulting command onto
- * Govee API calls that power the lamp back on. AL drifts a few mireds a
- * minute, so delaying a nudge is invisible; it gives the "off" report time
- * to land first, at which point the re-check below drops the nudge.
+ * acting on it. HAP-NodeJS calls the SET handler on its minute schedule and
+ * again for every Brightness change (AdaptiveLightingController, a dry
+ * scheduleNextUpdate per brightness write), so a slider drag brings a write
+ * per step. Each pending nudge is replaced by the next, and only the last
+ * one asks Govee for the lamp's state (askThenNudge) - one state read per
+ * gesture, not one per step. AL drifts a few mireds a minute, so the delay
+ * is invisible.
  */
 const AL_PUBLISH_DELAY_MS = 5000;
-
-/**
- * Backstop for the race AL_PUBLISH_DELAY_MS narrows but can't close (an
- * "off" report that takes longer than the delay to arrive): if the device
- * reports "off" within this window after we published an AL nudge, the
- * nudge probably raced a physical power-off and woke the lamp back up, so
- * re-assert the off.
- */
-const AL_OFF_REASSERT_WINDOW_MS = 20000;
-
-/**
- * "An AL nudge was commanding this lamp recently" - i.e. within one nudge
- * interval (HAP-NodeJS sends them every updateInterval, 60s by default).
- * Used to decide whether a device-reported "off" happened while Adaptive
- * Lighting was actively driving the lamp, which is the only situation in
- * which Govee's cloud has been observed to settle an earlier command AFTER
- * a physical power-off and relight the lamp on its own.
- */
-const AL_NUDGE_RECENT_MS = 60000;
-
-/**
- * After a device-reported "off" that nothing we sent can account for -
- * either one that arrived while AL was actively nudging (see
- * AL_NUDGE_RECENT_MS) or, in any mode, one with no command of ours behind it
- * (see isOutOfBandOff) - treat the off as the user's explicit intent, they
- * pressed the lamp's physical button, and defend it: any "on" report
- * arriving within this window without a matching HomeKit-originated power-on
- * gets answered with an OFF command. Bounded by OFF_ENFORCE_MAX_REASSERTS
- * so a genuine out-of-band power-on (Govee app, second button press) can
- * only be fought a few times, then wins.
- */
-const OFF_ENFORCE_WINDOW_MS = 30000;
-const OFF_ENFORCE_MAX_REASSERTS = 3;
-
-/**
- * How long after a command of ours an incoming "off" report is still
- * attributable to that command rather than to the lamp's physical button.
- * Covers both of the ways we can be the cause: our own OFF echoing back as a
- * report, and the spurious OFF blip Govee's cloud can emit a couple of
- * seconds after an effect/color command (the blip that used to make the
- * watchdog fight manual effect browsing). Past this window nothing we did
- * explains the off, so it was someone at the lamp - see isOutOfBandOff.
- */
-const OFF_UNSOLICITED_GRACE_MS = 10000;
 
 /**
  * Minimum change in mireds since the last color_temp we actually sent for
@@ -279,16 +233,12 @@ export class GoveeDevice extends EventEmitter {
   private hubBurstKept = 0;
   private hubBurstTimer?: NodeJS.Timeout;
   private droppedAlMireds: number | null = null;
-  private effectReassertTimer?: NodeJS.Timeout;
   private alPublishTimer?: NodeJS.Timeout;
   /** The nudge waiting for gv2mqtt to say whether the lamp is still on - see askThenNudge. */
   private alStateCheck: { timer: NodeJS.Timeout; mireds: number } | null = null;
-  private lastAlCommandAt = 0;
   private lastAlConfiguredAt = 0;
   private lastColorCommandAt = 0;
-  private lastPublishAt = 0;
   private lastHeardAt = 0;
-  private lastCommandedOn = false;
   /**
    * A color chosen on a light that was ALREADY off - a deliberate "next time
    * this comes on, come on like this", which is what the user is doing when
@@ -303,8 +253,6 @@ export class GoveeDevice extends EventEmitter {
    */
   private colorChosenWhileOff = false;
   private lastSentMireds = -1;
-  private offEnforceUntil = 0;
-  private offEnforceAttempts = 0;
   private snapshot: StateSnapshot | null = null;
 
   /**
@@ -351,7 +299,12 @@ export class GoveeDevice extends EventEmitter {
     });
     this.client.on('message', (topic, payload) => {
       if (topic === config.stateTopic) {
-        this.handleMessage(payload.toString());
+        // A report that answers an Adaptive Lighting nudge's question carries
+        // the lamp's old temperature. Telling HomeKit that and then the new
+        // one a moment later was two contradicting events per step; the
+        // settle below tells it once, whatever it decides.
+        const answersNudge = this.alStateCheck !== null;
+        this.handleMessage(payload.toString(), answersNudge);
         this.settleAlStateCheck();
       } else if (topic === config.discoveryConfigTopic) {
         this.handleDiscoveryConfig(payload.toString());
@@ -513,16 +466,9 @@ export class GoveeDevice extends EventEmitter {
       // deferred AL nudges can skip re-sending an imperceptible change.
       this.lastSentMireds = payload.color_temp;
     }
-    // Recorded here, as the command goes out, rather than when the device
-    // confirms it: gv2mqtt's report of a state change can reach us in the
-    // same socket read as the confirmation of the command that caused it,
-    // so anything stamped on confirmation is stamped too late to recognise
-    // the report as an echo. See isEchoOfOurOwnOn.
-    this.lastCommandedOn = payload.state === 'ON';
-    this.lastPublishAt = Date.now();
-    // Stamped as the command goes out, for the same reason lastCommandedOn is
-    // (see above): a report of the change can reach us in the same socket
-    // read as the confirmation of the command that caused it.
+    // Stamped as the command goes out, not when the device confirms it: a
+    // report of the change can arrive before the confirmation, and anything
+    // stamped later would be too late to recognise it as an echo.
     const at = Date.now();
     this.commanded.set('on', { at });
     for (const prop of ['brightness', 'color_temp', 'color', 'effect']) {
@@ -535,19 +481,6 @@ export class GoveeDevice extends EventEmitter {
   }
 
   private markLocalChange(): void {
-    // Every deliberate local command also supersedes the AL-nudge
-    // bookkeeping: lastAlCommandAt must mean "the LAST command we sent was a
-    // background AL nudge", because that's the only context in which the
-    // physical-off watchdog may interpret an "off" report as a button
-    // press. Without this reset, the known spurious OFF blip that Govee's
-    // cloud can emit a few seconds after an effect command was mistaken for
-    // a button press (a stale nudge timestamp from up to a minute earlier
-    // made it look like "off during active AL"), and the watchdog then
-    // fought the user's own effect browsing - killing each newly selected
-    // effect with an OFF and making paging through effects crawl. The AL
-    // publish path re-stamps lastAlCommandAt right after calling this, so
-    // nudges themselves are unaffected.
-    this.lastAlCommandAt = 0;
     // A nudge still waiting for the lamp's state was computed before this
     // command and must not land on top of it.
     this.cancelAlStateCheck();
@@ -556,7 +489,7 @@ export class GoveeDevice extends EventEmitter {
   // The four gv2mqtt command shapes this plugin ever sends. gv2mqtt only
   // issues an explicit power-on for a bare {state:"ON"}; color_temp/color/
   // brightness fields each map onto their own Govee API call instead (which
-  // still wakes a sleeping lamp - see the physical-power-off guards).
+  // still wakes a sleeping lamp - which is why every AL nudge asks first, see askThenNudge).
   private publishPowerOff(): void {
     this.publish({ state: 'OFF' });
   }
@@ -683,14 +616,6 @@ export class GoveeDevice extends EventEmitter {
     return hueSatToRgb(this.state.hue, this.state.saturation, 100);
   }
 
-  /**
-   * Any HomeKit-originated power-on means an "on" is now expected - stop
-   * defending a physical power-off (see handleMessage's watchdog).
-   */
-  private disarmOffWatchdog(): void {
-    this.offEnforceUntil = 0;
-  }
-
   /** Back to plain (non-effect) light mode; what "on" means unless an effect is chosen. */
   private resetToNormalLight(): void {
     this.state.mode = 'adaptive';
@@ -698,7 +623,7 @@ export class GoveeDevice extends EventEmitter {
     this.colorChosenWhileOff = false;
   }
 
-  private handleMessage(payload: string): void {
+  private handleMessage(payload: string, quiet = false): void {
     this.log.debug(`[${this.config.name}] Report: ${payload}`);
     let msg: IncomingMessage;
     try {
@@ -708,182 +633,20 @@ export class GoveeDevice extends EventEmitter {
       return;
     }
 
-    const reportedOn = msg.state === 'ON';
-    if (this.defendPhysicalOff(reportedOn)) {
-      return; // suppressed a bogus "on"; nothing else in the report is trustworthy
+    this.applyReportedState(msg, msg.state === 'ON');
+    if (!quiet) {
+      this.emit('change', this.getState());
     }
-    if (!reportedOn && this.isEchoOfOurOwnOn()) {
-      this.log.debug(
-        `[${this.config.name}] Ignoring an OFF report that contradicts the ON we just commanded ` +
-          '(Govee\'s spurious post-command blip); the light stays on',
-      );
-      return; // our own "on" coming back at us; nothing in the report is trustworthy
-    }
-    if (reportedOn && this.isEchoOfOurOwnOff()) {
-      this.log.debug(
-        `[${this.config.name}] Ignoring an ON report that contradicts the OFF we just commanded ` +
-          '(a stale poll of an earlier command); the light stays off',
-      );
-      return;
-    }
-    this.applyReportedState(msg, reportedOn);
-    this.emit('change', this.getState());
-  }
-
-  /**
-   * Guards a physical (out-of-band) power-off against being undone - either
-   * by Adaptive Lighting traffic still in flight, or by Govee's cloud
-   * settling a stale command of its own accord, whatever mode the lamp was
-   * in. Returns true when an unsolicited "on" report was suppressed and must
-   * not be applied to state at all.
-   */
-  private defendPhysicalOff(reportedOn: boolean): boolean {
-    if (!reportedOn) {
-      // Two independent reasons to read a device-reported "off" as the
-      // user's own doing, and so worth defending. Both hazards below were
-      // observed with Govee's cloud.
-      //
-      // (a) The last command we sent was a background AL nudge (every
-      //     deliberate HomeKit command resets lastAlCommandAt via
-      //     markLocalChange), so the lamp was sitting idle in plain adaptive
-      //     mode when it went off. A nudge published moments ago may still
-      //     be in flight and wake it back up - gv2mqtt maps color-temp
-      //     commands onto Govee API calls that power the lamp on - so this
-      //     case additionally re-asserts the off.
-      // (b) Nothing we published can account for the off at all (see
-      //     isOutOfBandOff), whatever mode the lamp was in. This is the
-      //     plain "someone pressed the button" case, and until 0.7.2 it was
-      //     defended only in adaptive mode: an off while an effect or a
-      //     color was running armed nothing, because lastAlCommandAt is
-      //     zeroed by the very command that set that effect/color.
-      const sinceNudge = Date.now() - this.lastAlCommandAt;
-      const duringAdaptiveLighting =
-        this.lastAlCommandAt > 0 && sinceNudge < AL_NUDGE_RECENT_MS && this.state.mode === 'adaptive';
-      const unsolicited = this.state.isOn && this.isOutOfBandOff();
-
-      if (duringAdaptiveLighting || unsolicited) {
-        // Govee's cloud can settle an older, already-delivered command AFTER
-        // the physical off, relighting the lamp on its own with no further
-        // input from us. That arrives here as an unsolicited "on" report -
-        // arm a short watchdog window in which such an "on" (one no HomeKit
-        // action asked for) is answered with an OFF command; see the
-        // reportedOn branch below.
-        if (Date.now() >= this.offEnforceUntil) {
-          // Only arm a fresh window if one isn't already running - our own
-          // corrective OFFs echo back as more "off" reports, and letting
-          // those re-arm the window/attempt budget would make the watchdog
-          // self-perpetuating.
-          this.offEnforceUntil = Date.now() + OFF_ENFORCE_WINDOW_MS;
-          this.offEnforceAttempts = 0;
-          this.log.debug(
-            `[${this.config.name}] Out-of-band OFF (${duringAdaptiveLighting ? 'during active Adaptive Lighting' : `mode=${this.state.mode}`}); ` +
-              `defending it for ${OFF_ENFORCE_WINDOW_MS / 1000}s`,
-          );
-        }
-        if (duringAdaptiveLighting && sinceNudge < AL_OFF_REASSERT_WINDOW_MS) {
-          this.lastAlCommandAt = 0;
-          this.log.debug(
-            `[${this.config.name}] Device reported OFF right after an Adaptive Lighting nudge; ` +
-              're-asserting OFF in case the nudge woke it back up',
-          );
-          this.publishPowerOff();
-        }
-      }
-      return false;
-    }
-
-    if (
-      !this.state.isOn &&
-      Date.now() < this.offEnforceUntil &&
-      this.offEnforceAttempts < OFF_ENFORCE_MAX_REASSERTS
-    ) {
-      // Unsolicited "on" while defending a physical power-off: nothing in
-      // HomeKit asked for this (every local power-on path - setOn,
-      // setEffectIndex, triggerAlert, restoreSnapshot - disarms the
-      // watchdog first), so it's Govee's cloud settling a stale command.
-      // Push it back off and don't reflect the bogus "on" into HomeKit.
-      this.offEnforceAttempts += 1;
-      this.log.debug(
-        `[${this.config.name}] Unsolicited ON while defending a physical power-off; ` +
-          `pushing it back off (attempt ${this.offEnforceAttempts}/${OFF_ENFORCE_MAX_REASSERTS})`,
-      );
-      this.publishPowerOff();
-      return true;
-    }
-    return false;
-  }
-
-  /**
-   * True when no command of ours can explain an incoming "off" report, i.e.
-   * the lamp was switched off at the lamp. Anything we published within
-   * OFF_UNSOLICITED_GRACE_MS accounts for the report by itself and must not
-   * arm the watchdog: our own OFF echoes back as an "off" report, and an
-   * effect/color command is followed a couple of seconds later by Govee's
-   * spurious OFF blip - reading that blip as a button press is what used to
-   * make the watchdog kill each newly selected effect while browsing them by
-   * hand.
-   */
-  private isOutOfBandOff(): boolean {
-    return Date.now() - this.lastPublishAt >= OFF_UNSOLICITED_GRACE_MS;
-  }
-
-  /**
-   * True when an incoming "off" report is our own ON command coming back at
-   * us rather than the lamp actually being off - Govee's known spurious OFF
-   * blip a couple of seconds after an effect/color command (the same blip
-   * OFF_UNSOLICITED_GRACE_MS already stops the watchdog mistaking for a
-   * button press). Three things have to hold: HomeKit currently shows the
-   * light on, so there is something to protect; the last command we
-   * published asked for ON (recorded in publish(), as it goes out) and is
-   * recent enough to account for this report; and defendPhysicalOff - which
-   * runs first - did not just read this same report as the user's own
-   * doing, since an off it decided to defend has to reach `isOn` or its
-   * "unsolicited ON" branch, which requires a cached off, can never fire.
-   *
-   * Suppressing the blip is what keeps the Home tile (and the Effects
-   * accessory's Active) from going dark for the few seconds until the real
-   * "on" report lands. Reflecting it was worse than a flicker: with `isOn`
-   * cached false, a tap on the seemingly-off tile reached setOn with
-   * wasOn=false, which takes the full power-on path and resets the effect
-   * the user had just selected, and the 5s effect re-assertion dropped
-   * itself for a light it believed was off.
-   *
-   * This costs nothing in physical-off defence: inside the same grace
-   * window defendPhysicalOff already refuses to read an "off" as a button
-   * press, so before this guard the off reached `isOn` but armed no
-   * watchdog - a bogus "on" behind it was accepted either way.
-   */
-  private isEchoOfOurOwnOn(): boolean {
-    return (
-      this.state.isOn && this.lastCommandedOn && !this.isOutOfBandOff() && Date.now() >= this.offEnforceUntil
-    );
-  }
-
-  /**
-   * The mirror of isEchoOfOurOwnOn: an "on" report that reaches us shortly
-   * after an OFF we commanded is gv2mqtt still reporting an earlier command,
-   * not the lamp coming back on. Seen 2026-10-12 15:47:29: a drag to 0 sent
-   * OFF, and a second later gv2mqtt reported {"state":"ON","brightness":44}
-   * from its poll after the previous command. Accepted, it put `isOn` back to
-   * true, so the Adaptive Lighting nudge deferred from the drag went out at
-   * 15:47:33 as {"state":"ON","color_temp":338} to a lamp switched off, and
-   * the OFF that followed was then defended as a button press. Same window
-   * as the OFF side: past it, nothing we sent explains an "on".
-   */
-  private isEchoOfOurOwnOff(): boolean {
-    return !this.state.isOn && !this.lastCommandedOn && !this.isOutOfBandOff();
   }
 
   private applyReportedState(msg: IncomingMessage, reportedOn: boolean): void {
     this.state.isOn = reportedOn;
     if (!this.state.isOn && this.accepts('effect')) {
       // Only trust an "off" report enough to reset mode/effect bookkeeping
-      // once we're past the optimistic window. gv2mqtt/Govee's cloud can
-      // report a spurious/transient "off" a moment after we've just
-      // published an "on with effect" command (seemingly an eventual-
-      // consistency race server-side, not anything this plugin published) -
-      // still reflect isOn honestly either way, but don't let a blip like
-      // that wipe out an effect selection that was just made.
+      // once we're past the optimistic window. Govee's state shows a command
+      // about 1-2 s after it (docs/ADR.md, ADR-10), so a read inside the
+      // window can still predate it - reflect isOn either way, but don't let
+      // such a read wipe out an effect selection that was just made.
       this.resetToNormalLight();
     }
 
@@ -1014,10 +777,24 @@ export class GoveeDevice extends EventEmitter {
         this.emit('change', this.getState());
         return;
       }
-      // Redundant "on" with nothing to exit (already in plain adaptive
-      // mode), from the Effects TV (HomeKit doesn't guarantee whether
-      // Active or ActiveIdentifier arrives first, so a TV "on" must never
-      // reset a just-selected effect), or while an alert is active.
+      if (source === 'lightbulb' && this.state.mode === 'adaptive' && !this.state.alertActive
+        && sinceLastWrite >= HUB_BURST_GAP_MS) {
+        // "On" for a lamp we believe is lit in normal light. A press of the
+        // lamp's own button reaches us only with the next state read, up to
+        // pollIntervalMs later, so the lamp may be dark: without a command a
+        // Siri "turn on" or an automation did nothing then. A bare ON is only
+        // a power switch - it changes neither brightness nor colour - and
+        // DirectBridge folds it into a command still waiting for the lamp.
+        // Not inside a hub burst, whose Brightness writes light the lamp.
+        this.log.debug(`[${this.config.name}] setOn: already on as far as we know; switching it on anyway`);
+        this.markLocalChange();
+        this.publish({ state: 'ON' });
+        return;
+      }
+      // Redundant "on" from the Effects TV (HomeKit doesn't guarantee
+      // whether Active or ActiveIdentifier arrives first, so a TV "on" must
+      // never reset a just-selected effect), inside a hub burst, or while
+      // an alert is active.
       this.log.debug(`[${this.config.name}] setOn: no-op (already on)`);
       return;
     }
@@ -1031,7 +808,6 @@ export class GoveeDevice extends EventEmitter {
     }
 
     if (on) {
-      this.disarmOffWatchdog();
       this.fullBrightnessUnlessGiven();
     }
     this.markLocalChange();
@@ -1295,8 +1071,8 @@ export class GoveeDevice extends EventEmitter {
     const timer = setTimeout(() => {
       this.alStateCheck = null;
       this.log.warn(
-        `[${this.config.name}] No state from gv2mqtt within ${AL_STATE_CHECK_TIMEOUT_MS / 1000}s; ` +
-          'Adaptive Lighting nudge not sent',
+        `[${this.config.name}] No state from Govee within ${AL_STATE_CHECK_TIMEOUT_MS / 1000}s ` +
+          '(the read failed or Govee reports the lamp offline); Adaptive Lighting nudge not sent',
       );
     }, AL_STATE_CHECK_TIMEOUT_MS);
     this.alStateCheck = { timer, mireds };
@@ -1321,11 +1097,11 @@ export class GoveeDevice extends EventEmitter {
         `[${this.config.name}] Govee reports the lamp ${this.state.isOn ? `in ${this.state.mode} mode` : 'off'}; ` +
           'Adaptive Lighting nudge not sent',
       );
+      this.emit('change', this.getState()); // the report's own push, held back by the caller
       return;
     }
     this.state.mireds = check.mireds;
     this.markLocalChange();
-    this.lastAlCommandAt = Date.now();
     this.publishColorTemp(check.mireds);
     this.emit('change', this.getState());
   }
@@ -1416,7 +1192,6 @@ export class GoveeDevice extends EventEmitter {
   setEffectIndex(index: number): void {
     const name = index <= 1 ? NORMAL_LIGHT : this.nameForIdentifier(index);
     this.log.debug(`[${this.config.name}] setEffectIndex(${index}) -> "${name}"`);
-    this.disarmOffWatchdog();
     this.markLocalChange();
     this.discardPendingAppearance();
     // HomeKit doesn't guarantee whether Active or ActiveIdentifier arrives
@@ -1434,38 +1209,6 @@ export class GoveeDevice extends EventEmitter {
       this.state.effectIndex = index;
       this.state.mode = 'effect';
       this.publishEffect(name);
-      // Govee's own cloud API appears to be able to race an effect/scene
-      // command against an unrelated color-temperature command issued
-      // several seconds earlier (e.g. Adaptive Lighting's periodic nudge),
-      // settling on plain color mode several seconds later even though the
-      // effect command was published last - observed settling as late as
-      // ~5s after the effect command in practice. Re-assert it once more,
-      // if nothing has since changed the selection, to win that race.
-      // Single shot and cancelled/replaced on every call (rather than firing
-      // at several delays) so paging quickly through effects by hand in Home
-      // doesn't pile up a burst of redundant re-sends behind it.
-      if (this.effectReassertTimer) {
-        clearTimeout(this.effectReassertTimer);
-      }
-      const reassertIndex = index;
-      this.effectReassertTimer = setTimeout(() => {
-        this.effectReassertTimer = undefined;
-        if (!this.state.isOn) {
-          // The lamp was switched off (physical button, HomeKit, an alert
-          // restore) during the re-assertion delay. publishEffect sends
-          // {state:"ON", effect}, so firing now would light it back up -
-          // and `mode` can't catch that on its own: setEffectIndex has just
-          // opened the optimistic window, which is longer than this delay
-          // and makes applyReportedState skip resetToNormalLight, leaving
-          // mode stuck at 'effect' even after the "off" report lands.
-          this.log.debug(`[${this.config.name}] Dropping effect re-assertion - the light is off`);
-          return;
-        }
-        if (this.state.mode === 'effect' && this.state.effectIndex === reassertIndex) {
-          this.log.debug(`[${this.config.name}] Re-asserting effect "${name}" to guard against a server-side race`);
-          this.publishEffect(name);
-        }
-      }, 5000);
     }
     this.emit('change', this.getState());
   }
@@ -1482,7 +1225,6 @@ export class GoveeDevice extends EventEmitter {
     this.snapshot = this.captureSnapshot();
     this.log.debug(`[${this.config.name}] Captured snapshot before alert: ${JSON.stringify(this.snapshot)}`);
 
-    this.disarmOffWatchdog();
     this.markLocalChange();
     this.discardPendingAppearance();
     this.state.isOn = true;
@@ -1513,9 +1255,6 @@ export class GoveeDevice extends EventEmitter {
       return;
     }
 
-    if (snap.isOn) {
-      this.disarmOffWatchdog();
-    }
     this.markLocalChange();
     this.discardPendingAppearance();
     Object.assign(this.state, snap);

@@ -132,14 +132,12 @@ otherwise.
 
 ## Install
 
-The plugin is installed as a git dependency. Add this to the `dependencies`
-in the `package.json` of your Homebridge storage directory:
+In the Homebridge UI, open **Plugins**, search for `homebridge-govee-direct`
+and install it. Updates appear on the same page.
 
-```json
-"homebridge-govee-direct": "github:WhyElEss/homebridge-govee-direct"
-```
-
-npm builds the plugin on install (`prepare`).
+From the command line: `npm install homebridge-govee-direct` in the
+Homebridge storage directory, or `sudo npm install -g homebridge-govee-direct`
+on a bare-metal install.
 
 ## Configuration
 

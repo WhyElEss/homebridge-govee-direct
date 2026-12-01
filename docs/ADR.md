@@ -95,7 +95,8 @@ and the [Verified Plugins requirements](https://github.com/homebridge/plugins/wi
 - Files are written only inside the Homebridge storage directory.
 - The plugin catches and logs its own errors, and does not start unless it is
   configured.
-- Installed as a git dependency; not published to npm.
+- Installed as a git dependency; not published to npm. Changed in v0.3.5:
+  published to npm (ADR-17).
 
 **Implemented in v0.1.0 (2026-11-27).**
 
@@ -116,7 +117,7 @@ and the [Verified Plugins requirements](https://github.com/homebridge/plugins/wi
   a git dependency, so the container compiles the plugin on install. The
   predecessor relies on the same mechanism.
 - `"private": true` stays. The template says to remove it only before
-  publishing, and this package is not published.
+  publishing, and this package is not published. Removed in v0.3.5 (ADR-17).
 - Verified on the Pi in throwaway containers (`node:22-alpine` v22.23.5,
   `node:24-alpine` v24.22.3, `node:26-alpine` v26.13.1): `npm install`,
   `npm run lint` and `npm run build` exit 0. Homebridge 2.5.0 then loads
@@ -736,3 +737,55 @@ formula, at brightness 100. Each step costs three requests (ADR-15).
 **Tests.** One new test: a 1 mired step is sent with its read, and the same
 value again sends nothing and reads nothing. It fails against v0.3.3.
 122 pass on Node 22.23.5, 24.22.3 and 26.13.1; lint is clean.
+
+## ADR-17: Published to npm; releases publish through GitHub Actions (v0.3.5, 2026-12-01, owner's decision)
+
+**Why.** The owner wants to install and update the plugin from the Homebridge
+UI. The UI's plugin search and its update check both read the npm registry
+(homebridge-config-ui-x `src/modules/plugins/plugins.service.ts`, branch
+`latest`): the search keeps only packages named `homebridge-*` that carry
+the keyword `homebridge-plugin`, and the update button appears when the
+registry's `latest` is newer than the installed version. A second reason:
+npm 12 does not install git dependencies by default (`allow-git` = `none`,
+GitHub Changelog 2026-07-08), so the `github:` install of ADR-6 breaks once
+the Homebridge image ships npm 12. The container had npm 11.20.0 on
+2026-12-01. homebridge-yeelight-lan went the same way the same day.
+
+**Package changes.**
+
+- `"private": true` removed (ADR-6 kept it only while nothing was
+  published).
+- `repository.url` gets the `git+` prefix that npm writes itself. Trusted
+  publishing checks that this URL matches the repository that publishes.
+- README: install from the Homebridge UI or with a plain `npm install`.
+- `prepare` (`npm run build`) stays. npm runs it on `npm pack` and
+  `npm publish`, which builds `dist/`, and on a git install, which the Pi
+  still uses until it moves to npm. A registry install does not run it:
+  npm 11.20.0's own docs (`using-npm/scripts.md`) say `prepare` "does not
+  run when installing specific packages", and `commands/npm-install-scripts.md`
+  counts `prepare` as an install script only "for non-registry sources".
+  Installing the packed tarball from a file did print an install-scripts
+  warning for `prepare`; a file is a non-registry source.
+- No runtime dependency has an install script or comes from git
+  (`package-lock.json` has no `hasInstallScript` and no git `resolved`).
+
+**What goes into the package**, measured with `npm pack` in
+`node:26-alpine` on the Pi (npm 11.20.0): 61 files, 113.8 kB: `dist/`
+(54 files), `homebridge-ui/public/index.html`, `homebridge-ui/server.js`,
+`config.schema.json`, `docs/ADR.md`, `README.md`, `LICENSE`,
+`package.json`. `.npmignore` keeps out `src/`, `test/`, `.github/` and the
+lint and TypeScript configs. `npm install --omit=dev` of that tarball into
+an empty project put `dist/index.js` in place. In the same container
+`npm ci`, lint and all 122 tests passed.
+
+**Publishing.** The name was free (`https://registry.npmjs.org/homebridge-govee-direct`
+answered 404 on 2026-12-01). The first version is published by hand with
+2FA, because npm lets a trusted publisher be configured only for a package
+that already exists (`npm trust` docs, "Package must exist"). Every later
+version is published by `.github/workflows/publish.yml` on a GitHub
+release, through trusted publishing (OIDC, no stored token): Node 24, a
+check that the release tag equals `v` + `package.json` version, `npm ci`,
+lint, tests, `npm publish`. The trusted publisher on npmjs.com must allow
+`npm publish` (only `npm stage publish` is ticked by default for
+publishers created after 2026-09-03), and it expires unless it publishes
+within two days of being created.

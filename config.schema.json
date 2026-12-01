@@ -44,17 +44,19 @@
         "description": "Required when Auto-Discover Devices is off. When it is on, devices found on the Govee account are added here as they are found.",
         "items": {
           "type": "object",
+          "required": [
+            "name",
+            "deviceId"
+          ],
           "properties": {
             "name": {
               "title": "Name",
               "type": "string",
-              "required": true,
               "default": "Govee Light"
             },
             "deviceId": {
               "title": "Device ID",
               "type": "string",
-              "required": true,
               "description": "Govee device id, with or without colons, e.g. AA:BB:CC:DD:EE:FF:00:03 or AABBCCDDEEFF0003"
             },
             "enabled": {

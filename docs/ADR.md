@@ -789,3 +789,60 @@ lint, tests, `npm publish`. The trusted publisher on npmjs.com must allow
 `npm publish` (only `npm stage publish` is ticked by default for
 publishers created after 2026-09-03), and it expires unless it publishes
 within two days of being created.
+
+## ADR-18: Checked against the Verified Plugins requirements; config schema fixed (v0.3.6, 2026-12-01, owner's decision)
+
+**Why.** The owner wants the plugin verified by Homebridge. The requirements
+are on the [Verified Plugins](https://github.com/homebridge/plugins/wiki/Verified-Plugins)
+wiki page (last updated 2026-11-01). A verification request is an issue in
+homebridge/plugins; a GitHub Action there (`src/plugin-checks`) installs
+the plugin from npm, checks it and comments the result.
+
+**The check, run here.** That action's container (homebridge/plugins
+`bb28d4a`, `src/plugin-checks/Dockerfile` and `workspace/`) was built and
+run on the Pi.
+
+- Against npm 0.3.5 it failed one check: `required: true` on the `name`
+  and `deviceId` fields of a device. JSON Schema wants `required` as an
+  array on the object. The checker skips its runtime tests while any static
+  check fails.
+- Fix: `"required": ["name", "deviceId"]` on the device item object, the
+  booleans removed.
+- Against a tarball with the fix (the checker's install line pointed at
+  it), every check passed, runtime included: start without config, with
+  only `platform`, with minimal and with full config, with network
+  failures, clean exit within 12 s of SIGTERM, restart without a port
+  conflict. No unsafe code patterns, no vulnerabilities.
+- One item for manual review: a write outside the storage directory, to
+  `/workspace/test-area/19`. With a stack trace added to the checker's
+  monitor, it is Homebridge's own `StorageService.setItemSync` from
+  `BridgeService.saveCachedPlatformAccessoriesOnDisk` during teardown,
+  writing to file descriptor 19 (the monitor turns the number into a
+  path). It appears in the "no config" scenario too, where this plugin is
+  not loaded.
+
+**Requirements the checker does not decide.**
+
+| Requirement | State |
+| --- | --- |
+| Dynamic platform | yes (`registerPlatform`, `configureAccessory`) |
+| On npm, source on GitHub, issues enabled | yes |
+| GitHub release with notes for every version | from v0.3.5 on |
+| Node 22, 24, 26 | CI runs all three |
+| No post-install scripts | none; `prepare` does not run on a registry install (ADR-17) |
+| No TTY or special startup | none |
+| Settings GUI | `config.schema.json` plus the custom settings page |
+| No analytics or tracking | only `openapi.api.govee.com` is called (`src/govee/client.ts`; the checker's HTTP monitor saw only `GET /user/devices` there) |
+| Files only in the storage directory | the removed-devices file under `api.user.persistPath()` and, with autoDiscover, `api.user.configPath()`, both paths Homebridge gives the plugin |
+| Catches and logs its own errors | the checker's runtime scenarios found no crash |
+| Not the same or less functionality than a verified plugin | see below |
+
+**Overlap with a verified plugin.** `@homebridge-plugins/homebridge-govee`
+(11.41.0, verified) reads and controls devices over the same OpenAPI when a
+key is given, and also over LAN, AWS and Bluetooth. Its `lib/utils/constants.js`
+(commit `ad78e97`) lists H6022, H1741, H600B, H6052 and H7140. It has
+Adaptive Lighting (`lib/device/light.js`) and a television-style scene
+selector fed from the OpenAPI scene, DIY and snapshot lists
+(`lib/device/scene-tv.js`). Its code has no Alert switch and no switch-off
+at startup; this plugin has both. Whether that is enough is the reviewers'
+call; the request has to answer this item.

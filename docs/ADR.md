@@ -844,5 +844,12 @@ key is given, and also over LAN, AWS and Bluetooth. Its `lib/utils/constants.js`
 Adaptive Lighting (`lib/device/light.js`) and a television-style scene
 selector fed from the OpenAPI scene, DIY and snapshot lists
 (`lib/device/scene-tv.js`). Its code has no Alert switch and no switch-off
-at startup; this plugin has both. Whether that is enough is the reviewers'
+at startup; this plugin has both. It has no music modes over the OpenAPI:
+the scene selector's `SCENE_SOURCES` are `lightScene`, `nightlightScene`,
+`snapshot` and `diyScene`, and music is only two per-light fields
+(`musicMode`, `musicModeTwo`) holding a raw `ptReal` code captured from a
+Govee "Tap to Run", which needs the Govee login (wiki "Scene, Music, DIY
+Modes", 610c33e) and goes out over AWS, LAN or BLE (`buildSceneCommand`).
+This plugin lists every `musicMode` option of the OpenAPI capability as an
+effect ("Music: ...", `src/direct-bridge.ts`). Whether that is enough is the reviewers'
 call; the request has to answer this item.

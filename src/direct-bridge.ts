@@ -2,7 +2,7 @@ import type { Logging } from 'homebridge';
 
 import type { LocalBus } from './bus.js';
 import { buildControl, findCapability, isOnline, stateValues } from './govee/capabilities.js';
-import type { GoveeClient } from './govee/client.js';
+import { GoveeApiError, type GoveeClient } from './govee/client.js';
 import type { Capability, CapabilityState, DeviceRef, EnumOption, GoveeDevice } from './govee/types.js';
 
 /**
@@ -30,6 +30,12 @@ import type { Capability, CapabilityState, DeviceRef, EnumOption, GoveeDevice } 
  */
 
 export const POST_CONTROL_POLL_MS = 5_000;
+
+/** After a failed read of a scene list, how long until the next try. Our choice (docs/ADR.md, ADR-19). */
+export const EFFECTS_RETRY_MS = 60_000;
+
+/** Govee's answer for scenes on a device without them (measured 2026-11-27, ADR-7). */
+const NO_SCENES_MESSAGE = 'devices not support this instance';
 
 const MUSIC_PREFIX = 'Music: ';
 
@@ -214,7 +220,12 @@ export interface LightTopics {
 
 export class LightLink extends DeviceLink {
   private activeScene: string | null = null;
-  private sceneCaps: Capability[] = [];
+  /** The last good answer of each scene endpoint; undefined until it has answered once. */
+  private scenes?: Capability[];
+  private diyScenes?: Capability[];
+  private effectsRetryTimer?: NodeJS.Timeout;
+  /** The current run of failed scene reads has been warned about. */
+  private effectsFailureLogged = false;
   /** The light command waiting for its turn in the queue; newer ones are merged into it. */
   private pendingCommand: LightCommand | null = null;
   /** Online as last logged, so a change is logged once. */
@@ -258,20 +269,56 @@ export class LightLink extends DeviceLink {
     return false;
   }
 
-  /** Reads the scene lists and announces the effect names; scenes are optional per device. */
+  override stop(): void {
+    super.stop();
+    clearTimeout(this.effectsRetryTimer);
+  }
+
+  private get sceneCaps(): Capability[] {
+    return [...this.device.capabilities, ...this.scenes ?? [], ...this.diyScenes ?? []];
+  }
+
+  /**
+   * Reads the scene lists and announces the effect names; scenes are optional per device.
+   * A failed read keeps what was read before, announces nothing and is tried again: a list
+   * missing its scenes would take them out of HomeKit (docs/ADR.md, ADR-19).
+   */
   refreshEffects(): void {
+    clearTimeout(this.effectsRetryTimer);
     this.enqueue('effect list', async () => {
-      const caps = [...this.device.capabilities];
-      for (const read of [() => this.api.getScenes(this.ref), () => this.api.getDiyScenes(this.ref)]) {
-        try {
-          caps.push(...await read());
-        } catch (err) {
-          this.log.debug(`[${this.name}] scene list: ${err instanceof Error ? err.message : String(err)}`);
+      try {
+        this.scenes = await this.readScenes(() => this.api.getScenes(this.ref));
+        this.diyScenes = await this.readScenes(() => this.api.getDiyScenes(this.ref));
+      } catch (err) {
+        const message = `[${this.name}] could not read the effect list, keeping the known one: ${err instanceof Error ? err.message : String(err)}`;
+        if (this.effectsFailureLogged) {
+          this.log.debug(message);
+        } else {
+          this.log.warn(message);
+          this.effectsFailureLogged = true;
         }
+        clearTimeout(this.effectsRetryTimer);
+        this.effectsRetryTimer = setTimeout(() => this.refreshEffects(), EFFECTS_RETRY_MS);
+        return;
       }
-      this.sceneCaps = caps;
-      this.bus.report(this.topics.discovery, JSON.stringify({ effect_list: effectNames(this.device, caps), device: { model: this.device.sku } }));
+      if (this.effectsFailureLogged) {
+        this.log.info(`[${this.name}] the effect list was read again`);
+        this.effectsFailureLogged = false;
+      }
+      this.bus.report(this.topics.discovery, JSON.stringify({ effect_list: effectNames(this.device, this.sceneCaps), device: { model: this.device.sku } }));
     });
+  }
+
+  /** A device without scenes has an empty list; every other failure is thrown. */
+  private async readScenes(read: () => Promise<Capability[]>): Promise<Capability[]> {
+    try {
+      return await read();
+    } catch (err) {
+      if (err instanceof GoveeApiError && err.apiMessage === NO_SCENES_MESSAGE) {
+        return [];
+      }
+      throw err;
+    }
   }
 
   private async execute(command: LightCommand): Promise<void> {

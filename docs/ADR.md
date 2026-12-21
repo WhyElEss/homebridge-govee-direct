@@ -853,3 +853,44 @@ Modes", 610c33e) and goes out over AWS, LAN or BLE (`buildSceneCommand`).
 This plugin lists every `musicMode` option of the OpenAPI capability as an
 effect ("Music: ...", `src/direct-bridge.ts`). Whether that is enough is the reviewers'
 call; the request has to answer this item.
+
+## ADR-19: A failed scene read keeps the known effects and is retried (v0.3.7, 2026-12-21, owner's decision)
+
+**Observed.** On 2026-12-20 the child bridge restarted at 18:31:26. At
+18:31:51 the log says `[Aura Lamp] Discovered 4 real effect(s)`; the H6052
+has 47 (43 scenes and 4 music modes). From 18:40 to 19:02 the log shows
+Govee's API answering state reads with timeouts and HTTP 504. At 20:28 and
+23:00 the effect "Firefly" failed with "is not available for this device".
+All 47 were back after the restart of 2026-12-21, 12:52.
+
+**Cause.** `LightLink.refreshEffects` logged a failed scene read at debug
+level only and announced whatever was left: the music modes, which come
+from the device list. HomeKit then lost the scenes, and the next read was
+due a day later. The error of that read is not in the log, because debug
+lines are off; a test with an HTTP 504 on `/device/scenes` gives the same
+four names.
+
+**Now.**
+
+- The last good answer of `/device/scenes` and of `/device/diy-scenes` is
+  kept. A failed read replaces nothing and announces nothing, so HomeKit
+  keeps its list, after a restart too (the list is in the accessory cache).
+- The read is repeated every 60 s until it works. The interval is our
+  choice; the documented limit is 30 a minute per device (ADR-3).
+- An outage is logged once as a warning, and once at info when it ends.
+- `devices not support this instance` (ADR-7) still means "no scenes" and is
+  not retried. Other errors with code 400 are: Govee also sent code 400 with
+  `request error: PrematureCloseException` during this outage.
+- If only the DIY list fails, the scenes just read can be used at once.
+
+**Limit.** The scene values are not cached across restarts. After a restart
+during an outage the effects are listed, but choosing a scene fails until
+the first good read.
+
+**Also checked.** The H6052 has no scene named rain: the lists of
+2026-07-13 (govee2mqtt), 2026-11-27 (fixture) and 2026-12-21 (live) hold
+the same 43 scenes. The H6022 went from 96 scenes to 90 since 2026-11-27
+(Flash, Nick, Gary, Judy, ZDP Trio and ZDP Duo are gone).
+
+**Tests.** Four new tests; the two that reproduce the fault fail on v0.3.6.
+126 pass on Node 22.24.0, 24.24.0 and 26.15.1; lint is clean.

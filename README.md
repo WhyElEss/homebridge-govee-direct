@@ -112,7 +112,8 @@ Govee sees the lamp again.
 
 The account's device list is read at startup and every 10 minutes. A
 device's effect list is read at startup, again when its entry in that list
-changes, and otherwise once a day.
+changes, and otherwise once a day. If Govee does not answer, the known effects
+stay in HomeKit and the read is repeated every minute until it works.
 
 Commands for one device go to Govee one at a time. A command that arrives
 while an earlier one is still waiting is merged into it, so only the latest
@@ -182,7 +183,7 @@ every program that uses the old one, straight after generating it.
 
 ## Tests
 
-`npm test` builds and runs 122 tests with `node --test`. They use the real
+`npm test` builds and runs 126 tests with `node --test`. They use the real
 HAP-NodeJS and anonymised responses captured from the devices above
 (`test/fixtures`). No test touches the network.
 

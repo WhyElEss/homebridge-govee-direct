@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { LocalBus } from '../dist/bus.js';
-import { DirectBridge, effectNames, humidifierTopics, mergeLightCommands, reciprocalMega } from '../dist/direct-bridge.js';
+import { DirectBridge, EFFECTS_RETRY_MS, effectNames, humidifierTopics, mergeLightCommands, reciprocalMega } from '../dist/direct-bridge.js';
 import { GoveeClient } from '../dist/govee/client.js';
 import { deviceOf, fakeFetch, fixture } from './helpers.js';
 
@@ -15,7 +15,7 @@ const flush = async () => {
 };
 
 /** A bridge over a fake Govee API that answers from the fixtures and records every control. */
-function setup(t, sku, { stateFixture = `state-${sku}`, online = true, editState, log = silentLog } = {}) {
+function setup(t, sku, { stateFixture = `state-${sku}`, online = true, editState, answerScenes, log = silentLog } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
   const controls = [];
   const fetch = fakeFetch((url, init) => {
@@ -31,6 +31,10 @@ function setup(t, sku, { stateFixture = `state-${sku}`, online = true, editState
       }
       editState?.(state);
       return { body: state };
+    }
+    const special = answerScenes?.(url);
+    if (special) {
+      return special;
     }
     if (url.endsWith('/device/scenes')) {
       return { body: fixture(`scenes-${sku}`) };
@@ -196,6 +200,77 @@ test('refreshEffects announces the list with the device model', async (t) => {
   const message = JSON.parse(payload);
   assert.equal(message.device.model, 'H6022');
   assert.ok(message.effect_list.length >= 96);
+});
+
+const unavailable = { status: 504, body: '<html>' };
+const announced = ({ reports, topics }) => reports.filter(([topic]) => topic === topics.discovery)
+  .map(([, payload]) => JSON.parse(payload).effect_list);
+
+test('a failed scene read announces nothing and is retried until it works', async (t) => {
+  let down = true;
+  const warnings = [];
+  const s = lamp(t, 'H6052', {
+    answerScenes: (url) => (down && url.endsWith('/device/scenes') ? unavailable : null),
+    log: { ...silentLog, warn: (m) => warnings.push(m) },
+  });
+  t.after(() => s.link.stop());
+  s.link.refreshEffects();
+  await flush();
+  assert.deepEqual(announced(s), [], 'the four music modes alone are not the effect list');
+
+  t.mock.timers.tick(EFFECTS_RETRY_MS);
+  await flush();
+  assert.deepEqual(announced(s), []);
+  assert.equal(warnings.length, 1, 'one warning per outage');
+
+  down = false;
+  t.mock.timers.tick(EFFECTS_RETRY_MS);
+  await flush();
+  assert.deepEqual(announced(s).map((names) => names.length), [47]);
+
+  const reads = s.fetch.calls.length;
+  t.mock.timers.tick(EFFECTS_RETRY_MS);
+  await flush();
+  assert.equal(s.fetch.calls.length, reads, 'no retry after a good read');
+});
+
+test('effects read earlier still work after a later scene read fails', async (t) => {
+  let down = false;
+  const s = lamp(t, 'H6052', { answerScenes: (url) => (down && url.endsWith('/device/scenes') ? unavailable : null) });
+  t.after(() => s.link.stop());
+  s.link.refreshEffects();
+  await flush();
+  down = true;
+  s.link.refreshEffects();
+  await flush();
+  s.send({ state: 'ON', effect: 'Firefly' });
+  await flush();
+  assert.deepEqual(s.controls.map((c) => c.instance), ['lightScene']);
+  assert.equal(announced(s).length, 1);
+});
+
+test('scenes work while only the DIY list fails', async (t) => {
+  const s = lamp(t, 'H6052', { answerScenes: (url) => (url.endsWith('/device/diy-scenes') ? unavailable : null) });
+  t.after(() => s.link.stop());
+  s.link.refreshEffects();
+  await flush();
+  s.send({ state: 'ON', effect: 'Firefly' });
+  await flush();
+  assert.deepEqual(s.controls.map((c) => c.instance), ['lightScene']);
+});
+
+test('a light without scenes still gets its music modes, with no retry', async (t) => {
+  const s = lamp(t, 'H6052', {
+    answerScenes: () => ({ body: { code: 400, msg: 'devices not support this instance' } }),
+  });
+  t.after(() => s.link.stop());
+  s.link.refreshEffects();
+  await flush();
+  assert.deepEqual(announced(s).map((names) => names.length), [4]);
+  const reads = s.fetch.calls.length;
+  t.mock.timers.tick(EFFECTS_RETRY_MS);
+  await flush();
+  assert.equal(s.fetch.calls.length, reads);
 });
 
 test('humidifier: power, mist level, night light and its colour', async (t) => {
